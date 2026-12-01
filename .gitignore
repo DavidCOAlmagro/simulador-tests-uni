@@ -7,3 +7,13 @@ __pycache__/
 fallos/
 fallos.json
 ajustes.json
+.catalogo/
+
+# bancos privados de 2.º: solo en este ordenador, nunca en git ni en la web publicada
+/preguntas/2.º/
+
+# artefactos generados para pruebas y distribución
+/web/catalogo.json
+/dist/
+/build/
+/TestAutoescuela.spec
