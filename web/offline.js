@@ -1,4 +1,4 @@
-const cacheName = "testautoescuela-web-v2";
+const cacheName = "testautoescuela-web-v3";
 const assets = ["./", "./index.html", "./estilo.css", "./app.mjs", "./bancos.mjs", "./quiz.mjs", "./portada.png", "./icono.png", "./catalogo.json"];
 const urls = new Set(assets.map(path => new URL(path, self.registration.scope).href));
 
