@@ -849,6 +849,48 @@ function updates(focus = true) {
           </form>
           <p role="status" id="import-status"></p>
         </section>
+        <section class="panel stack" id="format-help"><h2>Cómo subir tus tests</h2>
+          <ol class="steps">
+            <li>Escribe tus preguntas en un archivo <strong>.txt</strong> (guárdalo en UTF-8) con el formato de abajo.</li>
+            <li>Elige el curso y la asignatura, selecciona el archivo y pulsa <strong>Añadir test</strong>. Se queda solo en este navegador: nadie más lo ve.</li>
+            <li>Para que lo tengan todos, propónlo al
+              <a href="https://github.com/DavidCOAlmagro/simulador-tests-catalogo" target="_blank" rel="noopener">catálogo común</a>:
+              con el <a href="https://github.com/DavidCOAlmagro/simulador-tests-catalogo/issues/new?template=proponer-pregunta.yml" target="_blank" rel="noopener">formulario</a>
+              (necesitas cuenta de GitHub) o enviando el archivo. Lo revisa David antes de añadirlo.</li>
+          </ol>
+          <details><summary>Ver el formato del archivo .txt</summary>
+            <pre class="format-example" id="format-example">@titulo: Mi test de ejemplo
+@tiempo: 10
+@penalizacion: 3
+
+T: Tema 1 - Sumas
+P: ¿Cuánto es 2 + 2?
+a) Tres
+b) Cuatro
+c) Cinco
+R: b
+E: Dos más dos son cuatro.
+Fuente: Mis apuntes, tema 1.
+Verificación: sin revisar
+---
+P: ¿Cuáles de estos números son pares? (varias respuestas)
+a) 2
+b) 3
+c) 4
+R: a, c
+E: Son pares los que se pueden dividir entre 2.</pre>
+            <ul class="steps">
+              <li><strong>P:</strong> es la pregunta (puede ocupar varias líneas). <strong>a) b) c)</strong> son las opciones y <strong>R:</strong> la letra correcta; si hay varias, sepáralas con comas (<code>R: a, c</code>).</li>
+              <li><strong>E:</strong> es la explicación (opcional). <strong>T:</strong> es el tema (opcional) y vale para las preguntas siguientes.</li>
+              <li><strong>---</strong> separa preguntas. Las líneas que empiezan por <strong>%</strong> son comentarios.</li>
+              <li>Los datos de arriba del archivo son opcionales: <strong>@titulo</strong>, <strong>@tiempo</strong> (minutos), <strong>@penalizacion</strong> (cada N fallos restan un acierto).</li>
+              <li>Para código, ponlo entre líneas con tres acentos graves. Para una imagen, escribe en una línea aparte <code>![descripción](img/figura.png)</code>.</li>
+              <li><strong>Para el catálogo común:</strong> si conoces la fuente, añade <code>Fuente:</code> y <code>Verificación: comprobada</code> al final de la explicación. Si no has podido comprobar la respuesta, pon <code>Verificación: sin revisar</code>.</li>
+            </ul>
+            <button type="button" id="copy-format">Copiar el ejemplo</button>
+            <p role="status" id="copy-status"></p>
+          </details>
+        </section>
       </div>
     </div>`);
   main.querySelector("#back").addEventListener("click", () => home());
@@ -866,6 +908,13 @@ function updates(focus = true) {
     option.value = name;
     main.querySelector("#subjects-list").append(option);
   }
+  main.querySelector("#copy-format").addEventListener("click", async () => {
+    const status = main.querySelector("#copy-status");
+    try {
+      await navigator.clipboard.writeText(main.querySelector("#format-example").textContent);
+      status.textContent = "Ejemplo copiado.";
+    } catch { status.textContent = "No se pudo copiar. Selecciona el texto y copia con Ctrl+C."; }
+  });
   main.querySelector("#catalog-form").addEventListener("submit", refreshCatalog);
   const bankForm = main.querySelector("#bank-form");
   bankForm.addEventListener("submit", importBank);

@@ -1,0 +1,119 @@
+TEST TIPO AUTOESCUELA
+=====================
+
+Simulador de exámenes tipo test para estudiar la carrera: modo práctica con
+explicaciones, modo examen con tiempo y repaso de las preguntas que fallas.
+Funciona en Windows, sin instalar nada.
+
+
+1. CÓMO EMPEZAR
+---------------
+ 1) Extrae el zip entero (clic derecho > "Extraer todo"). No abras el .exe
+    desde dentro del zip.
+ 2) Haz doble clic en TestAutoescuela.exe.
+ 3) La primera vez Windows puede avisar de "editor desconocido". Es normal:
+    pulsa "Más información" y luego "Ejecutar de todos modos".
+ 4) Elige curso y asignatura, marca los bancos de preguntas y pulsa
+    "Empezar la práctica".
+
+Tus fallos y ajustes se guardan solos en tu ordenador, en
+%LOCALAPPDATA%\TestAutoescuela. Si borras esa carpeta, los pierdes.
+
+También hay versión web, para el móvil o cualquier ordenador, sin descargar nada:
+https://davidcoalmagro.github.io/simulador-tests-uni/
+
+
+2. LOS TRES MODOS
+-----------------
+ - Práctica: corriges cada pregunta al momento y lees la explicación.
+ - Examen: con tiempo y cuadrícula de preguntas. Se corrige todo al entregar.
+ - Repaso de fallos: solo con las preguntas que has fallado o dejado en blanco.
+
+
+3. TENER LAS PREGUNTAS AL DÍA
+-----------------------------
+Pulsa "Actualizar preguntas" y luego "Buscar actualizaciones". La app te
+enseña qué hay nuevo (por ejemplo: "Nuevos: 3 bancos (60 preguntas) en 2.º ·
+Redes II") y tú decides si actualizar o no. Hace falta conexión a internet.
+
+
+4. CÓMO SUBIR TUS PROPIOS TESTS (solo para ti)
+----------------------------------------------
+ 1) Escribe tus preguntas en un archivo .txt con el formato del apartado 6.
+    Tienes uno de ejemplo en este zip: ejemplo-test.txt (cópialo y cámbialo).
+ 2) En la pantalla de inicio elige el curso y la asignatura donde quieres
+    guardarlo y pulsa "Añadir test (.txt)".
+ 3) Selecciona tu archivo. Ya te sale en la lista de bancos.
+
+Ese test solo lo ves tú. Si algo está mal escrito, la app te avisa con el
+archivo y la línea ("Ver avisos") y se salta esa pregunta.
+
+
+5. CÓMO COMPARTIR TESTS CON TODOS (catálogo común)
+--------------------------------------------------
+Los tests de todos se reúnen en un catálogo público:
+https://github.com/DavidCOAlmagro/simulador-tests-catalogo
+
+ - Sin saber de Git: usa el formulario "Proponer una pregunta"
+   https://github.com/DavidCOAlmagro/simulador-tests-catalogo/issues/new?template=proponer-pregunta.yml
+   (hace falta una cuenta gratuita de GitHub).
+ - Sabiendo Git: haz una copia del repositorio, añade tu .txt en
+   preguntas/<curso>/<asignatura>/ y abre una PR. Las instrucciones están en
+   AGENTS.md del catálogo, y tu agente de IA puede seguirlas por ti.
+ - Sin cuenta de GitHub: pásale el .txt a David.
+
+Nada entra en el catálogo sin que David lo revise. Si no has podido comprobar
+una respuesta, no pasa nada: pon "Verificación: sin revisar" y esa pregunta
+saldrá marcada como "Sin revisar" hasta que se compruebe.
+
+
+6. FORMATO DE UN TEST (.txt)
+----------------------------
+Guarda el archivo en UTF-8. Ejemplo:
+
+    @titulo: Mi test de ejemplo
+    @tiempo: 10
+    @penalizacion: 3
+
+    T: Tema 1 - Sumas
+    P: ¿Cuánto es 2 + 2?
+    a) Tres
+    b) Cuatro
+    c) Cinco
+    R: b
+    E: Dos más dos son cuatro.
+    Fuente: Mis apuntes, tema 1.
+    Verificación: sin revisar
+    ---
+    P: ¿Cuáles de estos números son pares? (varias respuestas)
+    a) 2
+    b) 3
+    c) 4
+    R: a, c
+    E: Son pares los que se pueden dividir entre 2.
+
+ - P:    la pregunta (puede ocupar varias líneas).
+ - a) b) c) ...   las opciones.
+ - R:    la letra de la respuesta correcta. Si hay varias, separadas por comas
+         (R: a, c).
+ - E:    la explicación (opcional).
+ - T:    el tema (opcional). Vale para esa pregunta y las siguientes.
+ - ---   separa una pregunta de otra.
+ - %     una línea que empieza por % es un comentario.
+ - Arriba del archivo, opcionales: @titulo, @tiempo (minutos para el examen),
+   @penalizacion (cada N fallos restan un acierto) y @preguntas (cuántas
+   preguntas se proponen).
+ - Código: ponlo entre líneas con tres acentos graves (```).
+ - Imágenes (PNG o GIF): en una línea aparte, ![descripción](img/figura.png),
+   con la ruta relativa al .txt.
+ - Para el catálogo común, al final de la explicación añade:
+       Fuente: de dónde sale la pregunta.
+       Verificación: comprobada   (o: deducida por IA / sin revisar)
+
+
+CRÉDITOS Y LICENCIA
+-------------------
+El código base lo hizo Rodrigo Muñoz Martín. David Calzado Olmo lo pulió y lo
+amplió, con ayuda de Claude (Anthropic). Licencia MIT: puedes usarlo, copiarlo
+y modificarlo siempre que mantengas este aviso de copyright.
+Código: https://github.com/DavidCOAlmagro/simulador-tests-uni
