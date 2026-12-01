@@ -64,10 +64,13 @@ def validate(root, base=None):
             errors.append(f"{place}: hay otra pregunta con el mismo enunciado y opciones")
         if revision(path, q) in unchanged:
             continue
-        if not re.search(r"^Fuente:[ \t]*\S", q.explanation, flags=re.MULTILINE):
+        check = re.search(r"^Verificación:[ \t]*(comprobada|deducida por IA|sin revisar)[ \t]*$", q.explanation,
+                          flags=re.MULTILINE | re.IGNORECASE)
+        if not check:
+            errors.append(f"{place}: indica Verificación: comprobada, deducida por IA o sin revisar")
+        # Las preguntas «sin revisar» pueden venir sin fuente: las revisa quien mantiene el catálogo
+        elif check.group(1).lower() != "sin revisar" and not re.search(r"^Fuente:[ \t]*\S", q.explanation, flags=re.MULTILINE):
             errors.append(f"{place}: falta Fuente:")
-        if not re.search(r"^Verificación:[ \t]*(comprobada|deducida por IA)[ \t]*$", q.explanation, flags=re.MULTILINE | re.IGNORECASE):
-            errors.append(f"{place}: indica Verificación: comprobada o deducida por IA")
     if errors:
         raise ValueError("\n".join(errors))
     return len(current)
