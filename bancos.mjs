@@ -55,7 +55,7 @@ export async function parseBank(text, name = "<texto>") {
     const prompt = join(current.text);
     const options = current.options.map(([, lines]) => join(lines));
     const letters = current.options.map(([letter]) => letter);
-    const raw = current.answer?.replace(/\b(y|e|and)\b/gi, " ").replace(/[\s,;/+\-().]/g, "").toLowerCase();
+    const raw = current.answer?.replace(/([a-z])\s+(?:y|e|and)\s+(?=[a-z])/gi, "$1 ").replace(/[\s,;/+\-().]/g, "").toLowerCase();
     const correct = [...new Set([...(raw || "")].map(letter => letters.indexOf(letter)))].sort((a, b) => a - b);
     let problem;
     if (!prompt) problem = "pregunta sin texto";
@@ -177,12 +177,13 @@ export async function readCatalog(data) {
   const seen = new Set();
   return Promise.all(data.banks.map(async entry => {
     const path = entry?.path;
-    if (!safePath(path, /\.txt$/i) || path.split("/").length > 2 || typeof entry.text !== "string" ||
+    if (!safePath(path, /\.txt$/i) || path.split("/").length > 3 || typeof entry.text !== "string" ||
         seen.has(path.toLowerCase())) throw Error("Hay un banco duplicado o con una ruta no válida.");
     seen.add(path.toLowerCase());
     const parts = path.split("/");
     const name = parts.at(-1);
-    const subject = parts.length === 2 ? parts[0] : "Sin asignatura";
+    const course = parts.length === 3 ? parts[0] : "Sin curso";
+    const subject = parts.length === 3 ? parts[1] : parts.length === 2 ? parts[0] : "Sin asignatura";
     const parsed = await parseBank(entry.text, name);
     if (parsed.warnings.length || !parsed.questions.length) {
       throw Error(parsed.warnings[0] || name + ": no contiene preguntas.");
@@ -196,7 +197,7 @@ export async function readCatalog(data) {
         question.images[relative] = images[imagePath];
       }
     }
-    return {id: "cat:" + path, name, subject, title: parsed.settings.titulo || name.slice(0, -4), ...parsed};
+    return {id: "cat:" + path, name, course, subject, title: parsed.settings.titulo || name.slice(0, -4), ...parsed};
   }));
 }
 

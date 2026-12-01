@@ -6,6 +6,7 @@ const themeButton = document.querySelector("#theme");
 const dialog = document.querySelector("#confirm");
 const notice = document.querySelector("#notice");
 const allTopics = "Todos los temas";
+const noCourse = "Sin curso";
 const modeNames = {practica: "Práctica", examen: "Examen", repaso: "Repaso de fallos"};
 const startNames = {practica: "Empezar la práctica", examen: "Empezar el examen", repaso: "Empezar el repaso"};
 const gradeFormat = new Intl.NumberFormat("es", {maximumFractionDigits: 2});
@@ -20,6 +21,7 @@ let imported = [];
 let photoURLs = [];
 let catalogText = "";
 let homeStatus = "";
+let course = preferences.course || "";
 let subject = preferences.subject || "";
 let mode = preferences.mode || "practica";
 let selected = new Set(preferences.banks || []);
@@ -113,17 +115,68 @@ function setSelect(select, choices, value) {
 }
 
 function currentBanks() {
-  return [...remote, ...imported].filter(bank => bank.subject === subject);
+  return [...remote, ...imported].filter(bank => bank.course === course && bank.subject === subject);
+}
+
+function courses() {
+  return [...new Set([...remote, ...imported].map(bank => bank.course || noCourse))]
+    .sort((a, b) => a.localeCompare(b, "es", {numeric: true}));
+}
+
+function subjectsFor(value) {
+  return [...new Set([...remote, ...imported]
+    .filter(bank => (bank.course || noCourse) === value)
+    .map(bank => bank.subject))]
+    .sort((a, b) => a.localeCompare(b, "es"));
+}
+
+function initialiseCourse() {
+  const names = courses();
+  if (names.length && !names.includes(course)) {
+    const withSubject = names.find(name => [...remote, ...imported]
+      .some(bank => (bank.course || noCourse) === name && bank.subject === subject));
+    course = withSubject || (names.includes("3.º") ? "3.º" : names[0]);
+  }
+  return names;
+}
+
+function migrateSelection() {
+  // los ajustes guardados antes de separar por curso tenían ids sin curso
+  const ids = new Set([...remote, ...imported].map(bank => bank.id));
+  for (const id of [...selected]) {
+    if (ids.has(id)) continue;
+    const [kind, ...rest] = id.split(":");
+    const parts = rest.join(":").split("/");
+    if ((kind === "cat" || kind === "local") && parts.length === 2) {
+      const updated = kind + ":" + course + "/" + parts[0] + "/" + parts[1];
+      if (ids.has(updated)) {
+        selected.delete(id);
+        selected.add(updated);
+      }
+    }
+  }
 }
 
 function initialiseSubject() {
-  const subjects = [...new Set([...remote, ...imported].map(bank => bank.subject))].sort((a, b) => a.localeCompare(b, "es"));
-  if (subjects.length && !subjects.includes(subject)) {
-    subject = subjects.includes("Sistemas Distribuidos") ? "Sistemas Distribuidos" : subjects[0];
+  const names = subjectsFor(course);
+  const known = new Set(currentBanks().map(bank => bank.id));
+  const stale = selected.size > 0 && ![...selected].some(id => known.has(id));
+  if (names.length && (!names.includes(subject) || stale)) {
+    subject = names.includes("Sistemas Distribuidos") ? "Sistemas Distribuidos" : names[0];
     selected = new Set(currentBanks().map(bank => bank.id));
     useBankDefaults();
   }
-  return subjects;
+  return names;
+}
+
+function migrateImported() {
+  let changed = false;
+  for (const bank of imported) {
+    if (bank.course !== noCourse) continue;
+    const found = [...new Set(remote.filter(item => item.subject === bank.subject).map(item => item.course))];
+    if (found.length === 1) { bank.course = found[0]; changed = true; }
+  }
+  if (changed) saved("importados", imported).catch(() => {});
 }
 
 function useBankDefaults() {
@@ -134,7 +187,7 @@ function useBankDefaults() {
 }
 
 function saveHome() {
-  preferences = {...preferences, subject, mode, banks: [...selected], test: options};
+  preferences = {...preferences, course, subject, mode, banks: [...selected], test: options};
   saveLocal("ajustes", preferences);
 }
 
@@ -201,13 +254,17 @@ function refreshSettings() {
 }
 
 function home(focus = true) {
+  const courseNames = initialiseCourse();
+  migrateSelection();
   const subjects = initialiseSubject();
   if (!modeNames[mode]) mode = "practica";
   show("home", `
     <section class="hero"><div><h1>Prepara tu test</h1>
-      <p class="muted">Elige la asignatura y empieza a practicar.</p></div>
+      <p class="muted">Elige el curso y la asignatura y empieza a practicar.</p></div>
       <img class="cover" src="portada.png" alt="" width="185" height="138"></section>
-    <div class="filter"><label class="field">Asignatura<select id="subject"></select></label>
+    <div class="filter">
+      <label class="field">Curso<select id="course"></select></label>
+      <label class="field">Asignatura<select id="subject"></select></label>
       <div class="actions bank-actions">
         <button class="updates" type="button">Actualizar preguntas</button>
         <button class="add-bank" type="button">Añadir test</button>
@@ -245,8 +302,20 @@ function home(focus = true) {
     <button type="button" class="question-tools" id="share" hidden>Compartir app</button>
     <p id="home-status" class="muted question-tools" role="status"></p>`);
   main.querySelector("#home-status").textContent = homeStatus;
+  const courseControl = main.querySelector("#course");
+  setSelect(courseControl, courseNames.length ? courseNames : [noCourse], course);
   const subjectControl = main.querySelector("#subject");
   setSelect(subjectControl, subjects.length ? subjects : ["Sin asignatura"], subject);
+  courseControl.addEventListener("change", () => {
+    course = courseControl.value;
+    const available = subjectsFor(course);
+    subject = available.includes(subject) ? subject : available[0] || "Sin asignatura";
+    selected = new Set(currentBanks().map(bank => bank.id));
+    options.topic = allTopics;
+    useBankDefaults();
+    saveHome();
+    home(false);
+  });
   subjectControl.addEventListener("change", () => {
     subject = subjectControl.value;
     selected = new Set(currentBanks().map(bank => bank.id));
@@ -325,7 +394,7 @@ function start() {
   questions = options.shuffleQuestions ? sampleByTopic(questions, options.count, distribution)
     : questions.slice(0, options.count);
   saveHome();
-  begin(questions, {...options, mode, subject});
+  begin(questions, {...options, mode, course, subject});
 }
 
 function begin(questions, config) {
@@ -457,7 +526,8 @@ function question(focus = true) {
       </aside>
     </div>
     <div class="quiz-footer"><div class="actions" id="navigation"></div></div>`);
-  main.querySelector("#quiz-mode").textContent = (review ? "Revisión" : modeNames[session.mode]) + " · " + session.subject;
+  main.querySelector("#quiz-mode").textContent = (review ? "Revisión" : modeNames[session.mode]) + " · " +
+    [session.course, session.subject].filter(Boolean).join(" · ");
   main.querySelector("#question-number").textContent = "Pregunta " + (index() + 1) + " de " + questions().length;
   main.querySelector("#topic-label").textContent = item.q.topic;
   main.querySelector("#progress").max = questions().length;
@@ -643,7 +713,8 @@ function results() {
       </section>
       <div class="stack" id="detail"></div>
     </div>`);
-  main.querySelector("#result-subtitle").textContent = modeNames[session.mode] + " · " + session.subject;
+  main.querySelector("#result-subtitle").textContent = modeNames[session.mode] + " · " +
+    [session.course, session.subject].filter(Boolean).join(" · ");
   if (photoURLs[session.photo - 1]) {
     const image = node("img", "", "reaction");
     image.src = photoURLs[session.photo - 1];
@@ -769,6 +840,8 @@ function updates(focus = true) {
       <div class="stack">
         <section class="panel stack"><h2>Añadir preguntas</h2>
           <form id="bank-form" class="stack">
+            <label class="field">Curso<input type="text" list="courses-list" id="import-course" required maxlength="100"></label>
+            <datalist id="courses-list"></datalist>
             <label class="field">Asignatura<input type="text" list="subjects-list" id="import-subject" required maxlength="100"></label>
             <datalist id="subjects-list"></datalist>
             <label class="field">Archivo .txt<input id="bank-file" type="file" accept=".txt,text/plain" required></label>
@@ -776,20 +849,19 @@ function updates(focus = true) {
           </form>
           <p role="status" id="import-status"></p>
         </section>
-        <details><summary>Fotos del grupo</summary>
-          <form class="settings" id="photos-form">
-            <p class="muted">Elige las cinco fotos numeradas del 1 al 5. Se guardarán en este navegador.</p>
-            <label class="field">Cinco fotos<input id="photo-files" type="file" accept="image/png,image/jpeg,image/webp" multiple required></label>
-            <button type="submit">Guardar fotos</button><p role="status" id="photo-status"></p>
-          </form>
-        </details>
       </div>
     </div>`);
   main.querySelector("#back").addEventListener("click", () => home());
   main.querySelector("#catalog-url").value = preferences.catalogUrl || configuredCatalog || defaultCatalog;
   main.querySelector("#catalog-status").textContent = remote.length ? remote.length + " bancos disponibles en este dispositivo." : "Todavía no hay bancos del catálogo.";
+  main.querySelector("#import-course").value = course || noCourse;
   main.querySelector("#import-subject").value = subject || "Sin asignatura";
-  for (const name of initialiseSubject()) {
+  for (const name of initialiseCourse()) {
+    const option = node("option");
+    option.value = name;
+    main.querySelector("#courses-list").append(option);
+  }
+  for (const name of subjectsFor(course)) {
     const option = node("option");
     option.value = name;
     main.querySelector("#subjects-list").append(option);
@@ -798,7 +870,6 @@ function updates(focus = true) {
   const bankForm = main.querySelector("#bank-form");
   bankForm.addEventListener("submit", importBank);
   bankForm.querySelector("#bank-file").addEventListener("change", () => bankForm.requestSubmit());
-  main.querySelector("#photos-form").addEventListener("submit", importPhotos);
   if (focus) focusTitle();
 }
 
@@ -822,6 +893,8 @@ async function refreshCatalog(event) {
     catalogText = loaded.text;
     const previous = new Set(remote.map(bank => bank.id));
     remote = loaded.banks;
+    migrateImported();
+    migrateSelection();
     for (const bank of currentBanks()) if (!previous.has(bank.id)) selected.add(bank.id);
     preferences.catalogUrl = url;
     saveHome();
@@ -847,21 +920,24 @@ async function importBank(event) {
   const submit = form.querySelector("button");
   submit.disabled = true;
   try {
+    const courseName = form.querySelector("#import-course").value.trim() || noCourse;
     const subjectName = form.querySelector("#import-subject").value.trim();
     const file = form.querySelector("#bank-file").files[0];
-    if (!subjectName || /[<>:"\\|?*\/\x00-\x1f]/.test(subjectName) || subjectName.startsWith(".")) {
-      throw Error("Escribe un nombre de asignatura válido.");
-    }
+    const validName = value => value && !/[<>:"\\|?*\/\x00-\x1f]/.test(value) && !value.startsWith(".");
+    if (!validName(courseName)) throw Error("Escribe un nombre de curso válido.");
+    if (!validName(subjectName)) throw Error("Escribe un nombre de asignatura válido.");
     if (!file || !/\.txt$/i.test(file.name) || file.size > 5 * 1024 * 1024) throw Error("Elige un .txt de hasta 5 MB.");
     const parsed = await parseBank(await decodeFile(file), file.name);
     if (!parsed.questions.length || parsed.warnings.length) throw Error(parsed.warnings[0] || "El archivo no contiene preguntas.");
-    const id = "local:" + subjectName + "/" + file.name;
+    const id = "local:" + courseName + "/" + subjectName + "/" + file.name;
     if (imported.some(bank => bank.id === id)) throw Error("Ese banco ya existe. Cambia el nombre del archivo para conservar ambas versiones.");
     const missingImages = parsed.questions.some(q => readImages(q.text + "\n" + q.explanation).length);
-    const bank = {id, subject: subjectName, name: file.name, title: parsed.settings.titulo || file.name.slice(0, -4), ...parsed};
+    const bank = {id, course: courseName, subject: subjectName, name: file.name,
+                  title: parsed.settings.titulo || file.name.slice(0, -4), ...parsed};
     await saved("importados", [...imported, bank]);
     imported.push(bank);
-    if (subject !== subjectName) {
+    if (course !== courseName || subject !== subjectName) {
+      course = courseName;
       subject = subjectName;
       selected = new Set(currentBanks().map(entry => entry.id));
       options.topic = allTopics;
@@ -873,24 +949,6 @@ async function importBank(event) {
     message.textContent = "Banco añadido." + (missingImages ? " Las imágenes externas del .txt se muestran como texto alternativo." : "");
   } catch (error) { message.textContent = "No se pudo importar. " + error.message; }
   finally { submit.disabled = false; }
-}
-
-async function importPhotos(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const message = form.querySelector("#photo-status");
-  const files = [...form.querySelector("#photo-files").files];
-  const numbered = files.map(file => [Number(file.name.match(/([1-5])\.[^.]+$/)?.[1]), file]);
-  try {
-    if (numbered.length !== 5 || new Set(numbered.map(([number]) => number)).size !== 5 ||
-        numbered.some(([number, file]) => !number || !/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 5 * 1024 * 1024)) {
-      throw Error("Usa cinco imágenes PNG, JPEG o WebP de hasta 5 MB, con nombres terminados en 1, 2, 3, 4 y 5.");
-    }
-    const ordered = numbered.sort(([a], [b]) => a - b).map(([, file]) => file);
-    await saved("fotos", ordered);
-    setPhotos(ordered);
-    message.textContent = "Fotos guardadas.";
-  } catch (error) { message.textContent = "No se pudieron guardar. " + error.message; }
 }
 
 document.addEventListener("keydown", event => {
@@ -925,7 +983,7 @@ document.addEventListener("keydown", event => {
 async function initialise() {
   try {
     const [cached, own, photos] = await Promise.all([saved("catalogo"), saved("importados"), saved("fotos")]);
-    imported = own || [];
+    imported = (own || []).map(bank => ({...bank, course: bank.course || noCourse}));
     setPhotos(photos);
     if (!photos?.length && document.querySelector('meta[name="fotos-locales"]') &&
         ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
@@ -942,6 +1000,7 @@ async function initialise() {
     if (cached) {
       remote = await readCatalog(JSON.parse(cached));
       catalogText = cached;
+      migrateImported();
     }
   } catch { homeStatus = "El navegador no pudo leer los bancos guardados."; }
   if (!remote.length) {
@@ -949,6 +1008,7 @@ async function initialise() {
       const base = await getCatalog(defaultCatalog);
       remote = base.banks;
       catalogText = base.text;
+      migrateImported();
       try { await saved("catalogo", catalogText); }
       catch { homeStatus = "Puedes practicar ahora. El navegador no ha guardado estos bancos para usarlos sin conexión."; }
     } catch { homeStatus = "No se pudieron cargar los bancos iniciales. Puedes importar un .txt en «Actualizar preguntas»."; }
@@ -961,6 +1021,7 @@ async function initialise() {
       catalogText = loaded.text;
       const previous = new Set(remote.map(bank => bank.id));
       remote = loaded.banks;
+      migrateImported();
       for (const bank of currentBanks()) if (!previous.has(bank.id)) selected.add(bank.id);
       preferences.catalogUrl = configuredCatalog;
       saveHome();

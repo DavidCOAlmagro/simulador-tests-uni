@@ -88,7 +88,7 @@ button[aria-current="step"]:focus-visible { outline: 3px solid var(--blue); outl
 .home-banks { grid-column: 1; grid-row: 1; }
 .filter { display: flex; justify-content: space-between; align-items: end; gap: .8rem; margin-bottom: 1.5rem; }
 label.field { display: grid; gap: .35rem; font-weight: 630; }
-.filter .field { width: min(100%, 28rem); }
+.filter .field { flex: 1 1 11rem; width: min(100%, 18rem); }
 .stack { display: grid; gap: .65rem; }
 .actions { flex-wrap: wrap; }
 .actions > * { min-width: 0; }
