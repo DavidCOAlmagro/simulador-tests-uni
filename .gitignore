@@ -21,3 +21,6 @@ ajustes.json
 /dist/
 /build/
 /TestAutoescuela.spec
+
+# Sistemas Inteligentes: va en el catálogo común, no en este repo (se queda en mi PC)
+/preguntas/3.º/Sistemas Inteligentes/
