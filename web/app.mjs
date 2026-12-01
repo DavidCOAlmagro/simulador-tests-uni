@@ -863,13 +863,17 @@ function updates(focus = true) {
 @tiempo: 10
 @penalizacion: 3
 
-T: Tema 1 - Sumas
-P: ¿Cuánto es 2 + 2?
-a) Tres
-b) Cuatro
-c) Cinco
+T: Tema 1 - Linux básico
+P: ¿Para qué sirve el comando ls en Linux?
+a) Para borrar archivos
+b) Para listar los archivos de una carpeta
+c) Para copiar archivos
+d) Para cambiar de carpeta
 R: b
-E: Dos más dos son cuatro.
+E: La correcta es la b). El nombre ls viene de «list», que en inglés significa «listar». Este comando enseña por pantalla los archivos y carpetas que hay dentro de la carpeta en la que estás, igual que cuando abres una carpeta en el explorador de Windows y miras lo que contiene.
+a) Incorrecta. Para borrar archivos se usa otro comando, rm (de «remove», quitar). ls solo enseña lo que hay, nunca borra nada.
+c) Incorrecta. Para copiar se usa cp (de «copy», copiar). ls no crea copias de nada.
+d) Incorrecta. Para moverte a otra carpeta se usa cd (de «change directory», cambiar de directorio). ls te enseña dónde estás, pero no te mueve.
 Fuente: Mis apuntes, tema 1.
 Verificación: sin revisar
 ---
@@ -878,15 +882,25 @@ a) 2
 b) 3
 c) 4
 R: a, c
-E: Son pares los que se pueden dividir entre 2.</pre>
+E: Son correctas la a) y la c). Un número es par cuando se puede repartir en dos grupos iguales sin que sobre nada, es decir, cuando al dividirlo entre 2 el resto es 0. 2 entre 2 es 1 y 4 entre 2 es 2, sin sobrante.
+b) Incorrecta. 3 entre 2 es 1 y sobra 1, así que es impar. Por eso no hay que marcarla.</pre>
             <ul class="steps">
               <li><strong>P:</strong> es la pregunta (puede ocupar varias líneas). <strong>a) b) c)</strong> son las opciones y <strong>R:</strong> la letra correcta; si hay varias, sepáralas con comas (<code>R: a, c</code>).</li>
-              <li><strong>E:</strong> es la explicación (opcional). <strong>T:</strong> es el tema (opcional) y vale para las preguntas siguientes.</li>
+              <li><strong>E:</strong> es la explicación, lo que se lee al corregir. Es opcional, pero es lo que más ayuda a estudiar (mira «Cómo escribir una buena explicación» más abajo). <strong>T:</strong> es el tema (opcional) y vale para las preguntas siguientes.</li>
               <li><strong>---</strong> separa preguntas. Las líneas que empiezan por <strong>%</strong> son comentarios.</li>
               <li>Los datos de arriba del archivo son opcionales: <strong>@titulo</strong>, <strong>@tiempo</strong> (minutos), <strong>@penalizacion</strong> (cada N fallos restan un acierto).</li>
               <li>Para código, ponlo entre líneas con tres acentos graves. Para una imagen, escribe en una línea aparte <code>![descripción](img/figura.png)</code>.</li>
               <li><strong>Para el catálogo común:</strong> si conoces la fuente, añade <code>Fuente:</code> y <code>Verificación: comprobada</code> al final de la explicación. Si no has podido comprobar la respuesta, pon <code>Verificación: sin revisar</code>.</li>
             </ul>
+            <h3>Cómo escribir una buena explicación</h3>
+            <p class="muted">Una buena explicación hace que quien falla aprenda algo, en vez de ver solo «era la b».</p>
+            <ol class="steps">
+              <li><strong>Empieza por la correcta.</strong> Di cuál es y por qué, con palabras sencillas, como si se lo contaras a alguien que no sabe del tema.</li>
+              <li><strong>Después, una línea por cada opción mala,</strong> con su letra y la palabra «Incorrecta» (<code>a) Incorrecta. …</code>), explicando por qué no es la buena: qué dice en realidad, a qué otra cosa corresponde o en qué se equivoca.</li>
+              <li><strong>Explica los términos técnicos</strong> la primera vez que salgan.</li>
+              <li><strong>No pasa nada si queda larga:</strong> mejor clara y completa que corta y críptica. Tiene que entenderse sin los apuntes delante.</li>
+              <li><strong>Usa las letras tal como están en las opciones.</strong> Cuando la app baraja las opciones, cambia sola las letras de la explicación para que sigan coincidiendo.</li>
+            </ol>
             <button type="button" id="copy-format">Copiar el ejemplo</button>
             <p role="status" id="copy-status"></p>
           </details>

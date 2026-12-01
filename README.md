@@ -13,20 +13,27 @@ en ficheros .txt muy sencillos, así que cualquiera puede añadir las suyas.
 2. **[Descargar para Windows](https://github.com/DavidCOAlmagro/simulador-tests-uni/releases/latest/download/TestAutoescuela-Windows.zip)** — un zip con el programa, un `LEEME.txt` (cómo usarlo y cómo subir tests) y un test de ejemplo. Extráelo (clic derecho, «Extraer todo») y abre `TestAutoescuela.exe` con doble clic; no hay que instalar nada. La primera vez Windows puede avisar de «editor desconocido»: pulsa **Más información** y luego **Ejecutar de todos modos**. Si prefieres solo el programa, también está el [`.exe` suelto](https://github.com/DavidCOAlmagro/simulador-tests-uni/releases/latest/download/TestAutoescuela.exe). Para actualizar las preguntas, usa el botón **Actualizar preguntas** dentro de la app.
 3. **Añadir preguntas** — en la app o en la web, el botón **Añadir test** carga un `.txt` tuyo. Para aportarlo al catálogo común, abre una PR con el fichero en `preguntas/<curso>/<asignatura>/` y sigue las reglas de [catalogo-repo/AGENTS.md](catalogo-repo/AGENTS.md).
 
-Ejemplo mínimo de un `.txt` que puedes copiar:
+Ejemplo de un `.txt` que puedes copiar:
 
 ```txt
 @titulo: Práctica de ejemplo
 @preguntas: 1
-T: Tema 1
-P: ¿Qué número resulta de sumar dos y dos?
-a) Tres
-b) Cuatro
+T: Tema 1 - Linux básico
+P: ¿Para qué sirve el comando ls en Linux?
+a) Para borrar archivos
+b) Para listar los archivos de una carpeta
+c) Para copiar archivos
+d) Para cambiar de carpeta
 R: b
-E: Dos más dos son cuatro.
+E: La correcta es la b). El nombre ls viene de «list», que en inglés significa «listar». Este comando enseña por pantalla los archivos y carpetas que hay dentro de la carpeta en la que estás.
+a) Incorrecta. Para borrar archivos se usa otro comando, rm (de «remove», quitar). ls solo enseña lo que hay, nunca borra nada.
+c) Incorrecta. Para copiar se usa cp (de «copy», copiar). ls no crea copias de nada.
+d) Incorrecta. Para moverte a otra carpeta se usa cd (de «change directory»). ls te enseña dónde estás, pero no te mueve.
 Fuente: Ejemplo de formato.
-Verificación: comprobada
+Verificación: sin revisar
 ```
+
+**Cómo escribir la explicación (`E:`)**: primero di cuál es la correcta y por qué, con palabras sencillas, como si se lo contaras a alguien que no sabe del tema. Después, una línea por cada opción mala (`a) Incorrecta. …`) explicando por qué no es la buena. Si usas un término técnico, explica qué significa. Mejor larga y clara que corta y críptica: quien falle tiene que aprender algo, no solo ver «era la b». Usa las letras tal como salen en el enunciado; la app las reajusta sola cuando baraja las opciones.
 
 Trae bancos de 3.º de Sistemas Distribuidos y Arquitectura de Computadores
 (laboratorio de OpenMP, en inglés). Los demás bancos que pongas en
