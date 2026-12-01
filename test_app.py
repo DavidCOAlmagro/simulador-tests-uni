@@ -29,7 +29,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from catalogo import IMAGE_EXTENSIONS, catalog_root, download_catalog, safe_path
+from catalogo import (IMAGE_EXTENSIONS, catalog_root, changes_text, describe_changes, download_catalog,
+                      fetch_catalog, install_catalog, safe_path)
 
 APP_DIR = Path(__file__).resolve().parent
 USER_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "TestAutoescuela"
@@ -169,6 +170,15 @@ REFERENTIAL_RE = re.compile(
     r"|\b[a-h]\)?\s*,\s*[a-h]\b(?!')|\b[a-h]\)?\s+(y|e|and)\s+[a-h]\)?(?!\w)",
     re.IGNORECASE,
 )
+
+
+def review_label(q) -> str:
+    """Etiqueta para las preguntas cuya respuesta todavía no está comprobada (campo «Verificación:»)."""
+    found = re.search(r"^Verificación:[ \t]*(sin revisar|deducida por IA)[ \t]*$", q.explanation,
+                      flags=re.MULTILINE | re.IGNORECASE)
+    if not found:
+        return ""
+    return "Sin revisar" if found.group(1).lower() == "sin revisar" else "Respuesta deducida por IA"
 
 
 def quotas_for(reparto, n):
@@ -1393,26 +1403,54 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.status.configure(text="Consultando el catálogo…", fg=self.app.P["muted"])
 
             def worker():
+                # Primero se descarga y se compara; no se instala nada hasta que David lo acepte
                 try:
-                    self.results.put((download_catalog(url, CATALOG_CACHE), None))
+                    catalog = fetch_catalog(url)
+                    self.results.put(("preview", (catalog, describe_changes(catalog, CATALOG_CACHE)), None))
                 except (OSError, ValueError) as error:
-                    self.results.put((False, str(error)))
+                    self.results.put(("error", None, str(error)))
+
+            threading.Thread(target=worker, daemon=True).start()
+            self.after(80, self.poll)
+
+        def install(self, catalog):
+            self.status.configure(text="Instalando los bancos…", fg=self.app.P["muted"])
+
+            def worker():
+                try:
+                    self.results.put(("installed", install_catalog(catalog, CATALOG_CACHE), None))
+                except (OSError, ValueError) as error:
+                    self.results.put(("error", None, str(error)))
 
             threading.Thread(target=worker, daemon=True).start()
             self.after(80, self.poll)
 
         def poll(self):
             try:
-                changed, error = self.results.get_nowait()
+                kind, payload, error = self.results.get_nowait()
             except queue.Empty:
                 self.after(80, self.poll)
                 return
-            self.download.set_enabled(True)
             if error is not None:
+                self.download.set_enabled(True)
                 self.download.configure(text="Reintentar")
                 self.status.configure(text="No se pudo actualizar. Puedes seguir practicando.\n" + error,
                                       fg=self.app.P["ko"])
                 return
+            if kind == "preview":
+                catalog, changes = payload
+                if (changes["added"] or changes["changed"] or changes["removed"]) and not self.app.dialog(
+                        "Hay novedades en el catálogo", changes_text(changes) + "\n\n¿Quieres actualizar?",
+                        ok="Actualizar", cancel="Ahora no"):
+                    self.download.set_enabled(True)
+                    self.download.configure(text="Buscar actualizaciones")
+                    self.status.configure(text="No se ha actualizado. Sigues con tus bancos actuales.",
+                                          fg=self.app.P["muted"])
+                    return
+                self.install(catalog)
+                return
+            changed = payload
+            self.download.set_enabled(True)
             self.changed |= changed
             self.download.configure(text="Buscar actualizaciones")
             self.status.configure(text="Bancos actualizados." if changed else "Tus bancos están al día.",
@@ -2166,7 +2204,7 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             item = self.items[i]
             q = item.q
             self.progress_lbl.configure(text=f"Pregunta {i + 1} de {len(self.items)}")
-            self.meta_lbl.configure(text=q.topic)
+            self.meta_lbl.configure(text=" · ".join(filter(None, [q.topic, review_label(q)])))
             self.q_text.set(q.text, Path(q.source).parent)
             if q.multiple:
                 self.hint.configure(text=f"Respuesta múltiple: marca {len(q.correct)}")

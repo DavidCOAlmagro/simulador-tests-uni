@@ -529,7 +529,7 @@ function question(focus = true) {
   main.querySelector("#quiz-mode").textContent = (review ? "Revisión" : modeNames[session.mode]) + " · " +
     [session.course, session.subject].filter(Boolean).join(" · ");
   main.querySelector("#question-number").textContent = "Pregunta " + (index() + 1) + " de " + questions().length;
-  main.querySelector("#topic-label").textContent = item.q.topic;
+  main.querySelector("#topic-label").textContent = [item.q.topic, reviewLabel(item.q)].filter(Boolean).join(" · ");
   main.querySelector("#progress").max = questions().length;
   main.querySelector("#progress").value = 0;
   main.querySelector("#prompt").append(rich(item.q.text, item.q.images, "question-text"));
@@ -873,6 +873,37 @@ function updates(focus = true) {
   if (focus) focusTitle();
 }
 
+// Avisa en la pregunta si su respuesta todavía no está comprobada
+function reviewLabel(question) {
+  const match = /^Verificación:[ \t]*(sin revisar|deducida por IA)[ \t]*$/im.exec(question.explanation || "");
+  if (!match) return "";
+  return match[1].toLowerCase() === "sin revisar" ? "Sin revisar" : "Respuesta deducida por IA";
+}
+
+// Compara los bancos que ya tienes con los que trae el catálogo: nuevos, modificados y retirados
+function describeChanges(oldBanks, newBanks) {
+  const fingerprint = bank => JSON.stringify(bank.questions, (key, value) => key === "images" ? undefined : value);
+  const before = new Map(oldBanks.map(bank => [bank.id, bank]));
+  const added = [], changed = [];
+  for (const bank of newBanks) {
+    if (!before.has(bank.id)) added.push(bank);
+    else if (fingerprint(before.get(bank.id)) !== fingerprint(bank)) changed.push(bank);
+  }
+  const kept = new Set(newBanks.map(bank => bank.id));
+  const removed = oldBanks.filter(bank => !kept.has(bank.id));
+  return {added, changed, removed, total: added.length + changed.length + removed.length};
+}
+
+function changesText({added, changed, removed}) {
+  const part = (label, banks) => {
+    if (!banks.length) return "";
+    const subjects = [...new Set(banks.map(bank => bank.course + " · " + bank.subject))].join(", ");
+    const questions = banks.reduce((sum, bank) => sum + bank.questions.length, 0);
+    return label + ": " + banks.length + (banks.length === 1 ? " banco" : " bancos") + " (" + questions + " preguntas) en " + subjects + ". ";
+  };
+  return (part("Nuevos", added) + part("Modificados", changed) + part("Retirados", removed)).trim();
+}
+
 async function refreshCatalog(event) {
   event.preventDefault();
   if (updating) return;
@@ -889,6 +920,15 @@ async function refreshCatalog(event) {
     const url = checkedURL(field.value.trim());
     const loaded = await getCatalog(url, true);
     const same = loaded.text === catalogText;
+    // Antes de cambiar nada, se enseña qué hay de nuevo y se deja elegir si actualizar
+    const changes = same ? null : describeChanges(remote, loaded.banks);
+    if (changes && changes.total && !(await confirmAction("Hay novedades en el catálogo",
+        changesText(changes) + " ¿Quieres actualizar?", "Actualizar"))) {
+      message.className = "callout";
+      message.textContent = "No se ha actualizado. Sigues con tus bancos actuales.";
+      update.textContent = "Buscar actualizaciones";
+      return;
+    }
     await saved("catalogo", loaded.text);
     catalogText = loaded.text;
     const previous = new Set(remote.map(bank => bank.id));
