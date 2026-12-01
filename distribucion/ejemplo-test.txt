@@ -1,0 +1,23 @@
+% Ejemplo de test. Las líneas que empiezan por % son comentarios y no se ven.
+% Copia este archivo, cámbiale las preguntas y cárgalo con «Añadir test (.txt)».
+
+@titulo: Mi test de ejemplo
+@tiempo: 10
+@penalizacion: 3
+
+T: Tema 1 - Sumas
+P: ¿Cuánto es 2 + 2?
+a) Tres
+b) Cuatro
+c) Cinco
+R: b
+E: Dos más dos son cuatro.
+Fuente: Mis apuntes, tema 1.
+Verificación: sin revisar
+---
+P: ¿Cuáles de estos números son pares? (varias respuestas)
+a) 2
+b) 3
+c) 4
+R: a, c
+E: Son pares los que se pueden dividir entre 2.
