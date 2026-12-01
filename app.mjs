@@ -1014,7 +1014,8 @@ async function initialise() {
     } catch { homeStatus = "No se pudieron cargar los bancos iniciales. Puedes importar un .txt en «Actualizar preguntas»."; }
   }
   home(false);
-  if (!preferences.catalogUrl && configuredCatalog && navigator.onLine) {
+  // También se carga el catálogo común si lo único guardado es el catálogo incluido en la propia web
+  if ((!preferences.catalogUrl || preferences.catalogUrl === defaultCatalog) && configuredCatalog && navigator.onLine) {
     try {
       const loaded = await getCatalog(configuredCatalog);
       await saved("catalogo", loaded.text);
