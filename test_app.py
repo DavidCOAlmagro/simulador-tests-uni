@@ -7,50 +7,148 @@ Uso:
     python test_app.py --check fichero.txt [...]  valida ficheros sin abrir ventana
     python test_app.py --zoom 1.3                 letra más grande
 
-Al arrancar se cargan todos los .txt de la carpeta preguntas/ que hay junto a
-este script. El formato de los ficheros está explicado en README.md.
+Al arrancar se cargan todos los .txt de la carpeta preguntas/<curso>/<asignatura>/ que
+hay junto a este script. El formato de los ficheros está explicado en README.md.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import os
+import queue
 import random
 import re
 import shutil
 import sys
+import tempfile
+import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from catalogo import IMAGE_EXTENSIONS, catalog_root, download_catalog, safe_path
+
 APP_DIR = Path(__file__).resolve().parent
-QUESTIONS_DIR = APP_DIR / "preguntas"
-FAILS_DIR = APP_DIR / "fallos"
-# Cada asignatura es una subcarpeta de preguntas/ y tiene sus propios fallos en fallos/<asignatura>/.
-# Los .txt sueltos directamente en preguntas/ forman la asignatura «Sin asignatura».
+USER_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "TestAutoescuela"
+DATA_DIR = Path(os.environ.get("TESTAUTOESCUELA_HOME", USER_DIR if getattr(sys, "frozen", False) else APP_DIR))
+QUESTIONS_DIR = DATA_DIR / "preguntas"
+FAILS_DIR = DATA_DIR / "fallos"
+CATALOG_CACHE = DATA_DIR / ".catalogo"
+PHOTO_DIR = Path(os.environ.get("TESTAUTOESCUELA_FOTOS", USER_DIR / "fotos"))
+# Cada banco vive en preguntas/<curso>/<asignatura>/<banco>.txt y cada asignatura tiene sus
+# propios fallos en fallos/<asignatura>/. Las estructuras antiguas (preguntas/<asignatura>/
+# y .txt sueltos) se siguen leyendo como «Sin curso» para no perder bancos ya descargados.
+NO_COURSE = "Sin curso"
 NO_SUBJECT = "Sin asignatura"
+DEFAULT_COURSE = "3.º"
 FORBIDDEN_IN_NAMES = '<>:"/\\|?*'
 
 
-def list_subjects() -> list[str]:
-    if not QUESTIONS_DIR.is_dir():
-        return []
-    subjects = sorted((p.name for p in QUESTIONS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")),
-                      key=str.lower)
-    if any(QUESTIONS_DIR.glob("*.txt")):
-        subjects.append(NO_SUBJECT)
-    return subjects
+def question_roots():
+    return [root for root in dict.fromkeys((catalog_root(CATALOG_CACHE), QUESTIONS_DIR, APP_DIR / "preguntas"))
+            if root is not None and root.is_dir()]
 
 
-def subject_dir(subject: str) -> Path:
-    return QUESTIONS_DIR if subject == NO_SUBJECT else QUESTIONS_DIR / subject
+def course_order(name: str):
+    """Ordena 1.º, 2.º, 3.º… y deja «Sin curso» al final."""
+    if name == NO_COURSE:
+        return (2, 0, name.casefold())
+    match = re.match(r"\s*(\d+)", name)
+    return (0, int(match.group(1)), name.casefold()) if match else (1, 0, name.casefold())
 
 
-def subject_files(subject: str) -> list[Path]:
-    folder = subject_dir(subject)
-    return sorted(folder.glob("*.txt")) if folder.is_dir() else []
+def _course_folders(root: Path):
+    """Carpetas de curso: las que tienen al menos una asignatura con .txt dentro."""
+    for path in root.iterdir():
+        if path.is_dir() and not path.name.startswith(".") and any(path.glob("*/*.txt")):
+            yield path
+
+
+def list_courses() -> list[str]:
+    courses = set()
+    for root in question_roots():
+        courses.update(path.name for path in _course_folders(root))
+        # Estructura antigua: preguntas/<asignatura>/*.txt o .txt sueltos en la raíz.
+        if any(root.glob("*.txt")) or any(
+                path.is_dir() and not path.name.startswith(".") and any(path.glob("*.txt"))
+                for path in root.iterdir()):
+            courses.add(NO_COURSE)
+    return sorted(courses, key=course_order)
+
+
+def list_subjects(course: str | None = None) -> list[str]:
+    """Asignaturas de un curso. Sin curso, devuelve todas las que haya."""
+    subjects = set()
+    for root in question_roots():
+        if course is None:
+            for path in root.iterdir():
+                if not path.is_dir() or path.name.startswith("."):
+                    continue
+                if any(path.glob("*.txt")):
+                    subjects.add(path.name)
+                for child in path.iterdir():
+                    if child.is_dir() and not child.name.startswith(".") and any(child.glob("*.txt")):
+                        subjects.add(child.name)
+            if any(root.glob("*.txt")):
+                subjects.add(NO_SUBJECT)
+            continue
+        base = root if course == NO_COURSE else root / course
+        if not base.is_dir():
+            continue
+        if any(base.glob("*.txt")):
+            subjects.add(NO_SUBJECT)
+        for path in base.iterdir():
+            if path.is_dir() and not path.name.startswith(".") and any(path.glob("*.txt")):
+                subjects.add(path.name)
+    return sorted(subjects, key=str.casefold)
+
+
+def subject_dir(course: str, subject: str) -> Path:
+    base = QUESTIONS_DIR if course == NO_COURSE else QUESTIONS_DIR / course
+    return base if subject == NO_SUBJECT else base / subject
+
+
+def subject_files(course: str, subject: str) -> list[Path]:
+    files = []
+    contents = set()
+    for root in question_roots():
+        base = root if course == NO_COURSE else root / course
+        folder = base if subject == NO_SUBJECT else base / subject
+        for path in sorted(folder.glob("*.txt")):
+            try:
+                signature = hashlib.sha256(path.read_bytes()).digest()
+            except OSError:
+                signature = None
+            identity = (path.name.casefold(), signature)
+            if signature is not None and identity in contents:
+                continue
+            contents.add(identity)
+            files.append(path)
+    return files
+
+
+def bank_identity(path: str | Path) -> str:
+    file = Path(path)
+    cache = CATALOG_CACHE.resolve()
+    if file.is_relative_to(cache):
+        return "catalogo:" + Path(*file.relative_to(cache).parts[1:]).as_posix()
+    for prefix, root in (("local", QUESTIONS_DIR.resolve()), ("incluido", (APP_DIR / "preguntas").resolve())):
+        if file.is_relative_to(root):
+            return prefix + ":" + file.relative_to(root).as_posix()
+    return str(file)
+
+
+def bank_identities(path: str | Path):
+    """Identidad actual y la antigua sin curso, para seguir reconociendo los ajustes guardados."""
+    identity = bank_identity(path)
+    yield identity
+    prefix, _, relative = identity.partition(":")
+    parts = relative.split("/")
+    if prefix in {"local", "incluido", "catalogo"} and len(parts) == 3:
+        yield f"{prefix}:{parts[1]}/{parts[2]}"
 
 
 def fails_file(subject: str) -> Path:
@@ -190,7 +288,8 @@ def _set_directive(settings: dict, name: str, value: str, where: str, warnings: 
 
 
 def _parse_answer(raw: str, letters: list[str]) -> tuple[set[int], str | None]:
-    cleaned = re.sub(r"\b(y|e|and)\b", " ", raw, flags=re.IGNORECASE)
+    # «a y c» / «a e c»: la conjunción solo se quita si va entre dos letras; así «R: e» sigue siendo la opción e
+    cleaned = re.sub(r"([a-z])\s+(?:y|e|and)\s+(?=[a-z])", r"\1 ", raw, flags=re.IGNORECASE)
     cleaned = re.sub(r"[\s,;/+\-().]", "", cleaned).lower()
     if not cleaned:
         return set(), "falta la respuesta en R:"
@@ -445,6 +544,7 @@ class Session:
     shuffle_options: bool = True
     started: float = field(default_factory=time.monotonic)
     finished: float | None = None
+    reaction_photo: int | None = None
 
     @property
     def is_exam(self) -> bool:
@@ -508,7 +608,7 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
     from tkinter import filedialog, simpledialog, ttk
     import tkinter.font as tkfont
 
-    SETTINGS_FILE = APP_DIR / "ajustes.json"
+    SETTINGS_FILE = DATA_DIR / "ajustes.json"
 
     # En Windows con la pantalla al 125 % o más, las medidas se multiplican por este factor.
     scale = {"k": 1.0}
@@ -545,6 +645,7 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
 
     def save_settings(data: dict) -> None:
         try:
+            SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
             SETTINGS_FILE.write_text(json.dumps(data, indent=1), "utf-8")
         except OSError:
             pass
@@ -738,6 +839,18 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                 self.lbl.configure(text="", bg=P["surface"], fg=P["surface"], highlightbackground=P["border_strong"])
 
     def make_clickable(widgets, command, on_enter=None, on_leave=None):
+        active = widgets[0]
+        active.configure(takefocus=True)
+
+        def activate(_):
+            command()
+            return "break"
+
+        for key in ("<Return>", "<KP_Enter>", "<space>"):
+            active.bind(key, activate)
+        if on_enter:
+            active.bind("<FocusIn>", lambda *_: on_enter())
+            active.bind("<FocusOut>", lambda *_: on_leave())
         for w in widgets:
             w.bind("<Button-1>", lambda *_: command())
             w.configure(cursor="hand2")
@@ -969,6 +1082,12 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
     # ───────────────────────────── App ─────────────────────────────
     class App(tk.Tk):
         def _poner_icono(self):
+            try:
+                self._icono = tk.PhotoImage(file=str(APP_DIR / "web" / "icono.png"))
+                self.iconphoto(True, self._icono)
+                return
+            except tk.TclError:
+                pass
             carpeta = APP_DIR / "icono"
             try:
                 if sys.platform == "win32":
@@ -1011,12 +1130,23 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                 self.style.theme_use("clam")
             self._fonts(zoom)
             self.apply_theme()
-            self.config_state: dict = {}
-            subjects = list_subjects()
-            subject = self.settings.get("subject")
-            if subject not in subjects:
-                subject = subjects[0] if subjects else NO_SUBJECT
-            self.load_subject(subject, extra=[Path(f) for f in files])
+            self.config_state: dict = self.settings.get("test", {})
+            self.subject = self.settings.get("subject")
+            self.course = self.settings.get("course")
+            courses = list_courses()
+            if self.course not in courses:
+                matching = [c for c in courses if self.subject in list_subjects(c)]
+                # si la asignatura existe en varios cursos, la estructura antigua era la de 3.º
+                matching.sort(key=lambda name: name != DEFAULT_COURSE)
+                self.course = (matching[0] if matching else DEFAULT_COURSE if DEFAULT_COURSE in courses
+                               else courses[0] if courses else NO_COURSE)
+            subjects = list_subjects(self.course)
+            if self.subject not in subjects:
+                self.subject = next((name for name in ["Sistemas Distribuidos", *subjects]
+                                     if subject_files(self.course, name)),
+                                    subjects[0] if subjects else NO_SUBJECT)
+                self.config_state = {}
+            self.load_subject(self.course, self.subject, extra=[Path(f) for f in files])
             self.screen = None
             self.bind_all("<Key>", self._on_key)
             for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
@@ -1072,49 +1202,61 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.settings["theme"] = self.theme
             save_settings(self.settings)
             self.apply_theme()
-            if isinstance(self.screen, StartScreen):
-                self.screen.save_state()
-            self.show_start()
+            screen = self.screen
+            if isinstance(screen, QuizScreen):
+                self.switch(QuizScreen, screen.session,
+                            screen.items if screen.review else None, screen.index)
+            elif isinstance(screen, ResultsScreen):
+                self.switch(ResultsScreen, screen.session)
+            else:
+                if isinstance(screen, StartScreen):
+                    screen.save_state()
+                self.show_start()
 
         def dialog(self, *args, **kw) -> bool:
             return dialog(self, *args, **kw)
 
-        # --- asignaturas ---
-        def load_subject(self, subject: str, extra: list[Path] = ()) -> None:
-            """Carga los bancos y los fallos de una asignatura."""
+        # --- cursos y asignaturas ---
+        def load_subject(self, course: str, subject: str, extra: list[Path] = ()) -> None:
+            """Carga los bancos de un curso/asignatura y los fallos de la asignatura."""
+            self.course = course
             self.subject = subject
             self.fails = FailStore(fails_file(subject))
             self.banks: list[Bank] = []
-            for p in subject_files(subject) + list(extra):
+            for p in subject_files(course, subject) + list(extra):
                 self.add_bank(p, quiet=True)
 
-        def change_subject(self, subject: str) -> None:
-            if subject == self.subject:
+        def change_subject(self, course: str, subject: str) -> None:
+            if (course, subject) == (self.course, self.subject):
                 return
             # la selección de bancos y los ajustes eran de la otra asignatura: se empieza de cero,
             # así se aplican el tiempo, el número de preguntas y la penalización de sus bancos
             self.config_state = {}
-            self.load_subject(subject)
+            self.load_subject(course, subject)
+            self.settings["course"] = course
             self.settings["subject"] = subject
+            self.settings["test"] = {}
             save_settings(self.settings)
             self.show_start()
 
         def new_subject(self) -> None:
-            name = simpledialog.askstring("Nueva asignatura", "Nombre de la asignatura (por ejemplo, ArCO):",
-                                          parent=self)
+            name = simpledialog.askstring(
+                "Nueva asignatura", f"Nombre de la asignatura de {self.course} (por ejemplo, ArCO):",
+                parent=self)
             if name is None:
                 return
             name = name.strip()
-            if not name or name == NO_SUBJECT or name.startswith(".") or any(c in name for c in FORBIDDEN_IN_NAMES):
+            if not name or name in (NO_SUBJECT, NO_COURSE) or name.startswith(".") or any(
+                    c in name for c in FORBIDDEN_IN_NAMES):
                 self.dialog("Nombre no válido", f"Escribe otro nombre. No puede estar vacío, empezar por un "
                                                 f"punto ni llevar estos caracteres: {FORBIDDEN_IN_NAMES}")
                 return
-            folder = QUESTIONS_DIR / name
+            folder = subject_dir(self.course, name)
             if folder.exists():
-                self.dialog("Ya existe", f"Ya hay una asignatura llamada «{name}».")
+                self.dialog("Ya existe", f"Ya hay una asignatura llamada «{name}» en {self.course}.")
             else:
                 folder.mkdir(parents=True)
-            self.change_subject(name)
+            self.change_subject(self.course, name)
 
         def add_bank(self, path: Path, quiet: bool = False) -> Bank | None:
             path = path.expanduser().resolve()
@@ -1142,6 +1284,23 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
         def show_start(self) -> None:
             self.switch(StartScreen)
 
+        def show_updates(self):
+            self.screen.save_state()
+            start = self.screen
+            start.pack_forget()
+            self.screen = UpdateScreen(self, start)
+            self.screen.pack(fill="both", expand=True)
+
+        def reaction_photo(self, session, grade):
+            if session.reaction_photo is None:
+                group = (1, 5) if grade >= 8 else (3,) if grade < 3 else (2, 4)
+                key = "foto_" + str(group[0])
+                index = int(self.settings.get(key, 0)) % len(group)
+                session.reaction_photo = group[index]
+                self.settings[key] = (index + 1) % len(group)
+                save_settings(self.settings)
+            return PHOTO_DIR / f"foto-{session.reaction_photo}.png"
+
         def _mine(self, e) -> bool:
             try:
                 return e.widget.winfo_toplevel() is self
@@ -1168,6 +1327,99 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                 w = getattr(w, "master", None)
 
     # ────────────────────────── Pantalla inicial ──────────────────────────
+    class UpdateScreen(tk.Frame):
+        def __init__(self, app, start):
+            P, F = app.P, app.F
+            super().__init__(app, bg=P["bg"])
+            self.app, self.start = app, start
+            self.changed = False
+            self.results = queue.Queue()
+            body = tk.Frame(self, bg=P["bg"], padx=px(40), pady=px(28))
+            body.pack(fill="both", expand=True)
+            Btn(body, app, "Volver al inicio", self.close).pack(anchor="w")
+            tk.Label(body, text="Actualizar preguntas", bg=P["bg"], fg=P["text"], font=F["h1"]).pack(
+                anchor="w", pady=px((22, 6)))
+            tk.Label(body, text="Descarga bancos del catálogo común o añade tus propios archivos.",
+                     bg=P["bg"], fg=P["muted"], font=F["body"]).pack(anchor="w")
+            panel = tk.Frame(body, bg=P["surface"], padx=px(22), pady=px(20))
+            panel.pack(fill="x", pady=px((23, 16)))
+            tk.Label(panel, text="Catálogo común", bg=P["surface"], fg=P["text"], font=F["h2"]).pack(anchor="w")
+            tk.Label(panel, text="Dirección del catálogo", bg=P["surface"], fg=P["muted"], font=F["small"]).pack(
+                anchor="w", pady=px((12, 4)))
+            configured = os.environ.get("TESTAUTOESCUELA_CATALOGO", "")
+            if not configured:
+                try:
+                    configured = (APP_DIR / "catalogo-url.txt").read_text(encoding="utf-8").strip()
+                except OSError:
+                    pass
+            self.url = tk.StringVar(value=app.settings.get("catalog_url", configured))
+            tk.Entry(panel, textvariable=self.url, font=F["body"], bg=P["surface2"], fg=P["text"],
+                     insertbackground=P["text"], relief="flat", highlightthickness=1,
+                     highlightbackground=P["border_strong"], highlightcolor=P["accent"]).pack(fill="x", ipady=px(7))
+            initial = ("Bancos descargados disponibles en este dispositivo." if catalog_root(CATALOG_CACHE)
+                       else "Introduce la dirección del archivo catalogo.json.")
+            self.status = tk.Label(panel, text=initial, bg=P["surface"], fg=P["muted"], font=F["body"],
+                                   justify="left", wraplength=px(760))
+            self.status.pack(anchor="w", pady=px((10, 4)))
+            self.download = Btn(panel, app, "Buscar actualizaciones", self.fetch, kind="primary", bg=P["surface"])
+            self.download.pack(anchor="w", pady=px((8, 0)))
+            tk.Label(body, text=f"Añadir preguntas a {app.course} · {app.subject}", bg=P["bg"], fg=P["text"],
+                     font=F["h2"]).pack(anchor="w", pady=px((10, 6)))
+            Btn(body, app, "Añadir test (.txt)", self.import_local).pack(anchor="w")
+
+        def import_local(self):
+            self.close()
+            self.app.screen.add_files()
+
+        def close(self):
+            if not self.download.enabled:
+                return
+            self.destroy()
+            self.app.screen = self.start
+            if self.changed:
+                self.app.load_subject(self.app.course, self.app.subject)
+                self.app.config_state.pop("selected", None)
+                self.app.show_start()
+            else:
+                self.start.pack(fill="both", expand=True)
+
+        def on_key(self, event):
+            if event.keysym == "Escape":
+                self.close()
+
+        def fetch(self):
+            url = self.url.get().strip()
+            self.download.set_enabled(False)
+            self.status.configure(text="Consultando el catálogo…", fg=self.app.P["muted"])
+
+            def worker():
+                try:
+                    self.results.put((download_catalog(url, CATALOG_CACHE), None))
+                except (OSError, ValueError) as error:
+                    self.results.put((False, str(error)))
+
+            threading.Thread(target=worker, daemon=True).start()
+            self.after(80, self.poll)
+
+        def poll(self):
+            try:
+                changed, error = self.results.get_nowait()
+            except queue.Empty:
+                self.after(80, self.poll)
+                return
+            self.download.set_enabled(True)
+            if error is not None:
+                self.download.configure(text="Reintentar")
+                self.status.configure(text="No se pudo actualizar. Puedes seguir practicando.\n" + error,
+                                      fg=self.app.P["ko"])
+                return
+            self.changed |= changed
+            self.download.configure(text="Buscar actualizaciones")
+            self.status.configure(text="Bancos actualizados." if changed else "Tus bancos están al día.",
+                                  fg=self.app.P["ok"])
+            self.app.settings["catalog_url"] = self.url.get().strip()
+            save_settings(self.app.settings)
+
     class StartScreen(tk.Frame):
         MODES = [("practica", "Práctica", "Corrige cada pregunta al momento y te enseña la explicación."),
                  ("examen", "Examen", "Con tiempo y cuadrícula de preguntas. Se corrige todo al entregar."),
@@ -1179,7 +1431,11 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.app = app
             st = app.config_state
             all_paths = [str(b.path) for b in app.banks]
-            self.sel = set(st["selected"]) & set(all_paths) if "selected" in st else set(all_paths)
+            saved_banks = set(st.get("selected", all_paths))
+            self.sel = {path for path in all_paths
+                        if path in saved_banks or not saved_banks.isdisjoint(bank_identities(path))}
+            if saved_banks and not self.sel:
+                self.sel = set(all_paths)
             self.mode = st.get("mode", "practica")
             self.topic = tk.StringVar(value=st.get("topic", "Todos los temas"))
             self.shuffle_q = st.get("shuffle_q", True)
@@ -1191,25 +1447,42 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             head.pack(fill="x", padx=px(40), pady=px((16, 10)))
             titles = tk.Frame(head, bg=P["bg"])
             titles.pack(side="left")
-            tk.Label(titles, text="Test tipo autoescuela", font=F["h1"], bg=P["bg"], fg=P["text"]).pack(anchor="w")
-            tk.Label(titles, text="Elige qué estudiar y cómo quieres practicarlo.", font=F["body"],
+            tk.Label(titles, text="Test tipo autoescuela", font=F["small_b"], bg=P["bg"],
+                     fg=P["accent"]).pack(anchor="w")
+            tk.Label(titles, text="Prepara tu test", font=F["h1"], bg=P["bg"], fg=P["text"]).pack(anchor="w")
+            try:
+                self.cover = tk.PhotoImage(file=str(APP_DIR / "web" / "portada.png"))
+                tk.Label(head, image=self.cover, bg=P["bg"]).pack(side="right", padx=px((12, 0)))
+            except tk.TclError:
+                pass
+            tk.Label(titles, text="Elige el curso y la asignatura y empieza a practicar.", font=F["body"],
                      bg=P["bg"], fg=P["muted"]).pack(anchor="w", pady=px((2, 0)))
             Btn(head, app, "Tema oscuro" if app.theme == "light" else "Tema claro", app.toggle_theme,
                 kind="secondary").pack(side="right", anchor="n")
 
-            # asignatura: cada una tiene sus bancos (preguntas/<asignatura>/) y sus fallos
+            # curso y asignatura: cada asignatura tiene sus bancos (preguntas/<curso>/<asignatura>/) y sus fallos
             subj = tk.Frame(self, bg=P["bg"])
             subj.pack(fill="x", padx=px(40), pady=px((0, 14)))
+            tk.Label(subj, text="Curso", font=F["small_b"], bg=P["bg"], fg=P["muted"]).pack(side="left")
+            self.course = tk.StringVar(value=app.course)
+            courses = list_courses()
+            if app.course not in courses:
+                courses.append(app.course)
+            self.course_cb = ttk.Combobox(subj, textvariable=self.course, values=courses, state="readonly",
+                                          style="App.TCombobox", font=F["body"], width=10)
+            self.course_cb.pack(side="left", padx=px((12, 18)))
+            self.course_cb.bind("<<ComboboxSelected>>", lambda *_: self.pick_course())
             tk.Label(subj, text="Asignatura", font=F["small_b"], bg=P["bg"], fg=P["muted"]).pack(side="left")
             self.subject = tk.StringVar(value=app.subject)
-            subjects = list_subjects()
+            subjects = list_subjects(app.course)
             if app.subject not in subjects:
                 subjects.append(app.subject)
             self.subject_cb = ttk.Combobox(subj, textvariable=self.subject, values=subjects, state="readonly",
                                            style="App.TCombobox", font=F["body"], width=28)
             self.subject_cb.pack(side="left", padx=px((12, 10)))
             self.subject_cb.bind("<<ComboboxSelected>>",
-                                 lambda *_: (self.subject_cb.selection_clear(), app.change_subject(self.subject.get())))
+                                 lambda *_: (self.subject_cb.selection_clear(),
+                                             app.change_subject(self.course.get(), self.subject.get())))
             Btn(subj, app, "Nueva asignatura…", app.new_subject, size="sm").pack(side="left")
 
             # pie (antes que el cuerpo para que quede abajo)
@@ -1237,9 +1510,10 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.count_lbl.pack(side="right")
             actions = tk.Frame(left, bg=P["bg"])
             actions.pack(side="bottom", fill="x", pady=px((12, 0)))
-            Btn(actions, app, "Añadir fichero…", self.add_files, size="sm").pack(side="left")
+            Btn(actions, app, "Añadir test (.txt)", self.add_files, size="sm").pack(side="left")
             Btn(actions, app, "Recargar", self.reload, size="sm").pack(side="left", padx=px(8))
             Btn(actions, app, "Marcar todos o ninguno", self.toggle_all, kind="ghost", size="sm").pack(side="left")
+            Btn(actions, app, "Actualizar preguntas", app.show_updates, kind="ghost", size="sm").pack(side="right")
             self.list = Scroller(left, app, bg=P["bg"])
             self.list.pack(fill="both", expand=True)
 
@@ -1247,9 +1521,8 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             right = tk.Frame(body, bg=P["bg"])
             right.grid(row=0, column=1, sticky="nsew", pady=px((0, 12)))
 
-            # botón de empezar (antes que el resto para que nunca se quede sin sitio)
+            # Se muestra antes de los ajustes del test.
             go = tk.Frame(right, bg=P["bg"])
-            go.pack(side="bottom", fill="x")
             self.summary = tk.Label(go, font=F["small"], bg=P["bg"], fg=P["muted"], anchor="w")
             self.summary.pack(fill="x", pady=px((0, 8)))
             self.start_btn = Btn(go, app, "", self.start, kind="primary", size="lg")
@@ -1266,9 +1539,19 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.mode_desc.pack(fill="x", pady=px((8, 0)))
             self.mode_desc.bind("<Configure>", lambda e: self.mode_desc.configure(wraplength=max(150, e.width)))
 
-            section_label(right, app, "Ajustes").pack(fill="x", pady=px((16, 6)))
+            go.pack(fill="x", pady=px((18, 0)))
             form = tk.Frame(right, bg=P["bg"])
-            form.pack(fill="x")
+
+            def toggle_settings():
+                if form.winfo_manager():
+                    form.pack_forget()
+                    settings_btn.configure(text="Ajustes del test")
+                else:
+                    form.pack(fill="x")
+                    settings_btn.configure(text="Ocultar ajustes")
+
+            settings_btn = Btn(right, app, "Ajustes del test", toggle_settings)
+            settings_btn.pack(fill="x", pady=px((12, 6)))
             form.columnconfigure(1, weight=1)
 
             def label(row, text):
@@ -1295,6 +1578,13 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.on_selection(initial=True)
 
         # --- piezas de la pantalla ---
+        def pick_course(self):
+            old = self.subject.get()
+            course = self.course.get()
+            subjects = list_subjects(course)
+            subject = old if old in subjects else (subjects[0] if subjects else NO_SUBJECT)
+            self.app.change_subject(course, subject)
+
         def _mode_tile(self, parent, col, key, title, desc):
             app, F = self.app, self.app.F
             t = Round(parent, app)
@@ -1304,9 +1594,13 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             tile = dict(frame=t, ttl=ttl, title=title, desc=desc, hover=False, enabled=True)
 
             def click():
-                if tile["enabled"]:
+                if not tile["enabled"]:
+                    self.app.dialog("Todavía no tienes fallos para repasar",
+                                    "Haz una práctica o un examen primero.", ok="Volver a práctica")
+                    self.mode = "practica"
+                else:
                     self.mode = key
-                    self.refresh()
+                self.refresh()
 
             def hover(on):
                 tile["hover"] = on
@@ -1388,6 +1682,8 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             ttl.pack(fill="x")
             n_fails = sum(1 for q in bank.questions if q.key in app.fails)
             sub = plural(len(bank.questions), "pregunta", "preguntas")
+            if bank.path.is_relative_to(CATALOG_CACHE.resolve()):
+                sub += " · Catálogo"
             if n_fails:
                 sub += f"  ·  {n_fails} por repasar"
             sublbl = tk.Label(txt, text=sub, font=F["small"], bg=P["surface"], fg=P["faint"], anchor="w")
@@ -1415,8 +1711,8 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                 empty.pack(fill="x")
                 tk.Label(empty, text="No hay bancos cargados", font=F["body_b"], bg=P["surface"],
                          fg=P["text"]).pack(pady=px((26, 4)))
-                folder = subject_dir(self.app.subject).relative_to(APP_DIR)
-                tk.Label(empty, text=f"Usa «Añadir fichero…» o pon ficheros .txt en la carpeta {folder}/.",
+                folder = subject_dir(self.app.course, self.app.subject).relative_to(DATA_DIR)
+                tk.Label(empty, text=f"Usa «Añadir test (.txt)» o pon tus bancos en la carpeta {folder}/.",
                          font=F["small"], bg=P["surface"], fg=P["muted"]).pack(pady=px((0, 26)))
             for b in self.app.banks:
                 self._bank_card(b)
@@ -1455,34 +1751,51 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
 
         def copy_into_subject(self, path: Path) -> Path | None:
             """Copia el fichero a la carpeta de la asignatura para que se cargue siempre con ella."""
-            folder = subject_dir(self.app.subject)
+            folder = subject_dir(self.app.course, self.app.subject)
             dest = folder / path.name
             if path.resolve() == dest.resolve():
                 return dest
             if dest.exists() and not self.app.dialog(
                     "El fichero ya existe",
-                    f"Ya hay un {path.name} en {self.app.subject}. ¿Quieres reemplazarlo por el nuevo?",
+                    f"Ya hay un {path.name} en {self.app.course} · {self.app.subject}. "
+                    "¿Quieres reemplazarlo por el nuevo?",
                     ok="Reemplazar", cancel="Cancelar"):
                 return None
             try:
-                folder.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(path, dest)
-                # y las imágenes que usa, si están en su carpeta o en una subcarpeta
-                for q in load_bank(path).questions:
+                bank = load_bank(path)
+                if bank.warnings or not bank.questions:
+                    self.app.dialog("No se pudo importar el banco", "\n".join(bank.warnings[:6])
+                                    or "El archivo no contiene preguntas.")
+                    return None
+                images = {}
+                for q in bank.questions:
                     for img in image_paths(q.text + "\n" + q.explanation):
-                        src = (path.parent / img).resolve()
-                        if src.is_file() and src.is_relative_to(path.parent.resolve()):
-                            (folder / img).parent.mkdir(parents=True, exist_ok=True)
-                            shutil.copy2(src, folder / img)
-            except OSError as e:
+                        relative = safe_path(img, IMAGE_EXTENSIONS)
+                        src = (path.parent / relative).resolve()
+                        target = folder / relative
+                        if not src.is_relative_to(path.parent.resolve()) or not target.resolve().is_relative_to(folder.resolve()):
+                            raise ValueError(f"La imagen se sale de la carpeta del banco: {img}")
+                        if target.exists() and target.read_bytes() != src.read_bytes():
+                            raise ValueError(f"Ya existe otra imagen llamada {img}. Renombra la nueva imagen.")
+                        if not target.exists():
+                            images[target] = src
+                folder.mkdir(parents=True, exist_ok=True)
+                for target, src in images.items():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, target)
+                with tempfile.TemporaryDirectory(dir=folder) as temp:
+                    draft = Path(temp) / path.name
+                    shutil.copy2(path, draft)
+                    draft.replace(dest)
+            except (OSError, ValueError) as e:
                 self.app.dialog("No se pudo copiar el fichero", f"{path}\n\n{e}")
                 return None
             return dest
 
         def add_files(self):
-            folder = subject_dir(self.app.subject)
+            folder = subject_dir(self.app.course, self.app.subject)
             paths = filedialog.askopenfilenames(
-                parent=self, title=f"Añadir bancos de preguntas a {self.app.subject}",
+                parent=self, title=f"Añadir bancos de preguntas a {self.app.course} · {self.app.subject}",
                 initialdir=str(folder if folder.is_dir() else Path.home()),
                 filetypes=[("Ficheros de texto", "*.txt"), ("Todos", "*")])
             warns = []
@@ -1501,7 +1814,7 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
 
         def reload(self):
             paths = [b.path for b in self.app.banks]
-            for p in subject_files(self.app.subject):
+            for p in subject_files(self.app.course, self.app.subject):
                 if p.resolve() not in paths:
                     paths.append(p.resolve())
                     self.sel.add(str(p.resolve()))
@@ -1548,7 +1861,7 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
 
         def on_selection(self, initial=False):
             banks = self.selected_banks()
-            first = str(banks[0].path) if banks else None
+            first = bank_identity(banks[0].path) if banks else None
             if first and first != self._defaults_from and not (initial and self.app.config_state):
                 s = banks[0].settings
                 if "tiempo" in s:
@@ -1627,8 +1940,12 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.app.config_state = dict(
                 mode=self.mode, topic=self.topic.get(), n=int_of(self.n_step["var"].get(), 15, 1),
                 minutes=int_of(self.min_step["var"].get(), 0, 0), pen=self.pen_step["var"].get(),
-                shuffle_q=self.shuffle_q, shuffle_o=self.shuffle_o, selected=sorted(self.sel),
+                shuffle_q=self.shuffle_q, shuffle_o=self.shuffle_o, selected=sorted(map(bank_identity, self.sel)),
                 defaults_from=self._defaults_from)
+            self.app.settings["test"] = self.app.config_state
+            self.app.settings["course"] = self.app.course
+            self.app.settings["subject"] = self.app.subject
+            save_settings(self.app.settings)
 
         def start(self):
             pool = self.pool()
@@ -1745,6 +2062,8 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                       style=rounded(app, P["accent_soft"], P["accent_soft"], P["surface"], 6) + ".TLabel").pack(side="left")
             title = self.session.title.replace("Repaso de fallos · ", "")
             self.timer_lbl = tk.Label(row, font=F["h3"], bg=P["surface"], fg=P["text"], padx=px(12), pady=px(3))
+            Btn(row, app, "Tema oscuro" if app.theme == "light" else "Tema claro",
+                app.toggle_theme, size="sm", bg=P["surface"]).pack(side="right")
             if not self.review:
                 self.timer_lbl.pack(side="right")
             # marcador: cada dato con su color
@@ -1772,8 +2091,9 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                     cell = ttk.Label(grid, text=str(i + 1), font=F["tiny_b"], width=3, anchor="center",
                                      padding=px((3, 4)))
                     cell.grid(row=i // cols, column=i % cols, padx=px(2), pady=px(2))
-                    cell.bind("<Button-1>", lambda *_, i=i: self.show(i))
-                    cell.configure(cursor="hand2")
+                    make_clickable((cell,), lambda i=i: self.show(i),
+                                   lambda cell=cell: cell.configure(relief="solid"),
+                                   lambda cell=cell: cell.configure(relief="flat"))
                     self.cells.append(cell)
 
             # barra inferior
@@ -2124,7 +2444,12 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             scroller.pack(fill="both", expand=True)
             col = scroller.inner
 
-            tk.Label(col, text=session.title, font=F["h2"], bg=P["bg"], fg=P["text"], anchor="w").pack(fill="x")
+            top = tk.Frame(col, bg=P["bg"])
+            top.pack(fill="x")
+            Btn(top, app, "Tema oscuro" if app.theme == "light" else "Tema claro",
+                app.toggle_theme, size="sm").pack(side="right", anchor="n")
+            tk.Label(top, text="Resultados", font=F["h1"], bg=P["bg"], fg=P["text"]).pack(anchor="w")
+            tk.Label(top, text=session.title, font=F["body"], bg=P["bg"], fg=P["muted"]).pack(anchor="w")
             hero = tk.Frame(col, bg=P["bg"])
             hero.pack(fill="x", pady=px((10, 4)))
             tk.Label(hero, text=num(sc["grade"]), font=F["display"], bg=P["bg"], fg=P["text"]).pack(side="left")
@@ -2174,6 +2499,15 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                 size="lg").pack(side="left", padx=px((0, 8)))
             Btn(actions, app, "Volver al inicio", app.show_start, kind="ghost" if wrong else "primary",
                 size="lg").pack(side="left")
+
+            try:
+                self.reaction = tk.PhotoImage(file=str(app.reaction_photo(session, sc["grade"])))
+                size = max(self.reaction.width(), self.reaction.height())
+                if size > px(320):
+                    self.reaction = self.reaction.subsample((size + px(320) - 1) // px(320))
+                tk.Label(col, image=self.reaction, bg=P["bg"]).pack(pady=px((18, 8)))
+            except tk.TclError:
+                pass
 
             topics: dict[str, list[int]] = {}
             for it in items:
@@ -2243,7 +2577,9 @@ def check_files(files: list[str]) -> int:
               f"({multi} de respuesta múltiple, {no_expl} sin explicación), {len(bank.warnings)} avisos")
         for w in bank.warnings:
             print("   ⚠", w)
-        bad += bool(bank.warnings)
+        if not bank.questions:
+            print("   ⚠ El fichero no contiene preguntas.")
+        bad += bool(bank.warnings or not bank.questions)
     return 1 if bad else 0
 
 
@@ -2254,7 +2590,8 @@ def main() -> None:
     ap.add_argument("--zoom", type=float, default=1.0, help="factor de tamaño de letra (p. ej. 1.3)")
     args = ap.parse_args()
     if args.check:
-        files = args.files or [str(p) for s in list_subjects() for p in subject_files(s)]
+        files = args.files or [str(p) for c in list_courses() for s in list_subjects(c)
+                               for p in subject_files(c, s)]
         sys.exit(check_files(files))
     run_gui(args.files, args.zoom)
 

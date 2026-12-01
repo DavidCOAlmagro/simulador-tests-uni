@@ -7,8 +7,31 @@ estilo de los test de la autoescuela: modo práctica con explicaciones, modo
 examen con tiempo y repaso de las preguntas falladas. Las preguntas se escriben
 en ficheros .txt muy sencillos, así que cualquiera puede añadir las suyas.
 
-Trae bancos de preguntas de Sistemas Distribuidos y de Arquitectura de
-Computadores (laboratorio de OpenMP, en inglés).
+## Empieza aquí
+
+1. **[Hacer un test](https://davidcoalmagro.github.io/simulador-tests-uni/)** — en el navegador, sin instalar nada.
+2. **[Descargar para Windows](https://github.com/DavidCOAlmagro/simulador-tests-uni/releases/latest)** — el `.exe`, cuando esté publicado en Releases.
+3. **Añadir preguntas** — en la app o en la web, el botón **Añadir test** carga un `.txt` tuyo. Para aportarlo al catálogo común, abre una PR con el fichero en `preguntas/<curso>/<asignatura>/` y sigue las reglas de [catalogo-repo/AGENTS.md](catalogo-repo/AGENTS.md).
+
+Ejemplo mínimo de un `.txt` que puedes copiar:
+
+```txt
+@titulo: Práctica de ejemplo
+@preguntas: 1
+T: Tema 1
+P: ¿Qué número resulta de sumar dos y dos?
+a) Tres
+b) Cuatro
+R: b
+E: Dos más dos son cuatro.
+Fuente: Ejemplo de formato.
+Verificación: comprobada
+```
+
+Trae bancos de 3.º de Sistemas Distribuidos y Arquitectura de Computadores
+(laboratorio de OpenMP, en inglés). Los demás bancos que pongas en
+`preguntas/<curso>/<asignatura>/` se cargan solo en tu equipo: los tests de 2.º,
+por ejemplo, no se publican.
 
 ![Modo práctica con una pregunta del banco de OpenMP](docs/captura-practica.png)
 
@@ -33,15 +56,22 @@ micromamba install -n ice -c conda-forge 'tk=8.6.13=xft*'
 Hay tema claro y oscuro (botón arriba a la derecha en la pantalla de inicio);
 la preferencia se guarda en `ajustes.json`.
 
-## Asignaturas
+## Cursos y asignaturas
 
-Cada asignatura es una carpeta dentro de `preguntas/` (por ejemplo
-`preguntas/Sistemas Distribuidos/` y `preguntas/ArCO/`), con sus .txt. Arriba en la
-pantalla de inicio se elige la asignatura, y «Nueva asignatura…» crea otra.
-«Añadir fichero…» copia el .txt a la carpeta de la asignatura actual, para que se
-cargue siempre con ella.
+Cada banco vive en `preguntas/<curso>/<asignatura>/<banco>.txt`, por ejemplo
+`preguntas/3.º/Sistemas Distribuidos/ssdd_p1.txt`. En la pantalla de inicio se
+elige primero el curso y después la asignatura; «Nueva asignatura…» crea la
+carpeta dentro del curso actual, y «Añadir fichero…» copia el `.txt` a la
+asignatura actual para que se cargue siempre con ella.
 
-Los fallos se guardan por asignatura en `fallos/<asignatura>/`:
+Los bancos de 2.º son preguntas de tests de la universidad y se quedan solo en
+tu ordenador: la carpeta `preguntas/2.º/` está en `.gitignore`, no entra en la
+web publicada ni en el catálogo común. En el navegador se pueden cargar con
+«Añadir test» sin publicarlas. La estructura antigua
+`preguntas/<asignatura>/*.txt` se sigue leyendo como curso «Sin curso».
+
+Los fallos se guardan por asignatura en `fallos/<asignatura>/` y valen para
+cualquier curso:
 
 - `fallos.json`: las preguntas pendientes de repasar (salen al acertarlas).
 - `historial_fallos.json`: todo lo que has fallado alguna vez; no se borra.
@@ -65,6 +95,52 @@ Teclas: `a`–`h` o `1`–`9` eligen opción, `Enter` corrige o avanza, `←`/`�
 navegan entre preguntas (también en práctica, para repasar las ya corregidas), `Supr` borra la respuesta y `Ctrl+C` (o el botón «Copiar
 pregunta») copia la pregunta con sus opciones, y también la solución y la
 explicación si ya está corregida.
+
+## Catálogo común, web y ejecutable
+
+En Inicio, **Añadir test** abre el selector de .txt. En la web, el archivo se valida e importa al elegirlo.
+
+En **Actualizar preguntas**, pega la dirección HTTPS del archivo catalogo.json
+y pulsa **Buscar actualizaciones**. El escritorio guarda la descarga en una
+carpeta propia. La web la guarda en el navegador. Si falla la red o el catálogo
+no pasa la validación, puedes seguir usando los bancos que tenías. Los .txt que
+importes quedan disponibles por separado.
+
+### Probar la web
+
+Para una vista privada con todos tus bancos, incluidos los de 2.º:
+
+```sh
+python scripts/preparar_web.py "C:\Users\tu_usuario\AppData\Local\TestAutoescuela\web-local" --local
+python -m http.server 8765 --bind 127.0.0.1 --directory "C:\Users\tu_usuario\AppData\Local\TestAutoescuela\web-local"
+```
+
+Abre [el simulador local](http://127.0.0.1:8765/). Para preparar los archivos de
+GitHub Pages solo con los bancos versionados, usa
+`python scripts/preparar_web.py dist/web`. Esa compilación no incluye
+`preguntas/2.º/` ni las fotos locales. La web estática guarda sus propios fallos
+y ajustes en el navegador. Después de la primera carga, se puede abrir sin
+conexión desde el mismo navegador. Una vez publicada, **Compartir app** envía o
+copia el enlace. El catálogo común se puede actualizar desde el mismo sitio.
+
+### Preparar el catálogo y el ejecutable
+
+- python scripts/preparar_catalogo.py <carpeta-vacía> prepara la carpeta del
+  catálogo común, con los bancos versionados, las instrucciones de contribución
+  y la validación de PR. El archivo a servir es catalogo.json.
+- En Windows, instala PyInstaller en tu entorno de compilación y ejecuta
+  python scripts/empaquetar_windows.py. El archivo resultante está en dist/.
+  Para usarlo basta el .exe. Sus datos se guardan en %LOCALAPPDATA%/TestAutoescuela.
+  Si ya usabas el script, puedes copiar fallos/, ajustes.json y tus bancos
+  propios a esa carpeta para seguir usando esos datos.
+- La variable de repositorio CATALOGO_URL sirve para dejar preconfigurada la
+  dirección en ambos artefactos. Los flujos de GitHub Actions preparan la
+  web en GitHub Pages y el ejecutable para Releases.
+
+Las fotos de resultados son opcionales y se guardan en cada dispositivo. En el
+escritorio se leen desde %LOCALAPPDATA%/TestAutoescuela/fotos como foto-1.png a
+foto-5.png. En la web se importan en **Actualizar preguntas → Fotos del grupo**.
+Se elige una foto según la nota al terminar el test.
 
 ## Formato de los .txt
 
