@@ -1564,7 +1564,7 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.topic_cb.grid(row=0, column=1, sticky="ew", pady=px(5))
             self.topic_cb.bind("<<ComboboxSelected>>", lambda *_: (self.topic_cb.selection_clear(), self.refresh()))
             label(1, "Preguntas")
-            self.n_step, self.n_note = self._stepper(form, 1, st.get("n", 15), 1, 9999, 5)
+            self.n_step, self.n_note = self._stepper(form, 1, st.get("n", 15), 1, 9999, 1)
             label(2, "Tiempo")
             self.min_step, self.min_note = self._stepper(form, 2, st.get("minutes", 0), 0, 600, 5)
             label(3, "Penalización")

@@ -9,7 +9,7 @@ Termina cada explicación nueva o modificada con dos líneas:
     Fuente: referencia concreta al material, con el apartado o página si se conoce.
     Verificación: comprobada
 
-Usa «comprobada» cuando hayas contrastado la respuesta con la fuente. Si el material permite deducir una respuesta pero la solución no está confirmada, usa «deducida por IA» y explica el razonamiento en E:. Cuando falte evidencia suficiente, señala qué falta en la PR o deja la pregunta fuera.
+Usa «comprobada» cuando hayas contrastado la respuesta con la fuente. Si el material permite deducir una respuesta pero la solución no está confirmada, usa «deducida por IA» y explica el razonamiento en E:. Cualquier persona puede aportar una pregunta aunque no pueda comprobarla: pon `Verificación: sin revisar` (entonces la `Fuente:` es opcional). Quien mantiene el catálogo la revisa antes de fusionarla y la cambia a «comprobada» cuando la contraste. Cuando falte evidencia suficiente, señala qué falta en la PR.
 
 No incluyas datos personales, capturas de chats ni fotos personales. Reserva las imágenes para diagramas o material didáctico compartible. Cuando cites código, respeta su licencia.
 

@@ -849,13 +849,6 @@ function updates(focus = true) {
           </form>
           <p role="status" id="import-status"></p>
         </section>
-        <details><summary>Fotos del grupo</summary>
-          <form class="settings" id="photos-form">
-            <p class="muted">Elige las cinco fotos numeradas del 1 al 5. Se guardarán en este navegador.</p>
-            <label class="field">Cinco fotos<input id="photo-files" type="file" accept="image/png,image/jpeg,image/webp" multiple required></label>
-            <button type="submit">Guardar fotos</button><p role="status" id="photo-status"></p>
-          </form>
-        </details>
       </div>
     </div>`);
   main.querySelector("#back").addEventListener("click", () => home());
@@ -877,7 +870,6 @@ function updates(focus = true) {
   const bankForm = main.querySelector("#bank-form");
   bankForm.addEventListener("submit", importBank);
   bankForm.querySelector("#bank-file").addEventListener("change", () => bankForm.requestSubmit());
-  main.querySelector("#photos-form").addEventListener("submit", importPhotos);
   if (focus) focusTitle();
 }
 
@@ -957,24 +949,6 @@ async function importBank(event) {
     message.textContent = "Banco añadido." + (missingImages ? " Las imágenes externas del .txt se muestran como texto alternativo." : "");
   } catch (error) { message.textContent = "No se pudo importar. " + error.message; }
   finally { submit.disabled = false; }
-}
-
-async function importPhotos(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const message = form.querySelector("#photo-status");
-  const files = [...form.querySelector("#photo-files").files];
-  const numbered = files.map(file => [Number(file.name.match(/([1-5])\.[^.]+$/)?.[1]), file]);
-  try {
-    if (numbered.length !== 5 || new Set(numbered.map(([number]) => number)).size !== 5 ||
-        numbered.some(([number, file]) => !number || !/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 5 * 1024 * 1024)) {
-      throw Error("Usa cinco imágenes PNG, JPEG o WebP de hasta 5 MB, con nombres terminados en 1, 2, 3, 4 y 5.");
-    }
-    const ordered = numbered.sort(([a], [b]) => a - b).map(([, file]) => file);
-    await saved("fotos", ordered);
-    setPhotos(ordered);
-    message.textContent = "Fotos guardadas.";
-  } catch (error) { message.textContent = "No se pudieron guardar. " + error.message; }
 }
 
 document.addEventListener("keydown", event => {
