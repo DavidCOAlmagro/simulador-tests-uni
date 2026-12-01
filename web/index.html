@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="catalog-url" content="">
+  <meta name="theme-color" content="#f4f2ed">
+  <meta name="description" content="Practica, haz un examen y repasa los fallos de tus tests de la universidad.">
+  <title>Test tipo autoescuela</title>
+  <link rel="icon" href="icono.png">
+  <link rel="stylesheet" href="estilo.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+  <header class="top">
+    <div class="shell top-inner">
+      <span class="brand"><img src="icono.png" alt="" width="34" height="34">Test tipo autoescuela</span>
+      <button id="theme" type="button">Tema oscuro</button>
+    </div>
+  </header>
+  <main class="shell" id="contenido" tabindex="-1">
+    <h1>Prepara tu test</h1>
+    <p role="status">Cargando bancos de preguntas…</p>
+  </main>
+  <p id="notice" class="visually-hidden" role="status"></p>
+  <noscript><p class="shell">Activa JavaScript para usar el simulador.</p></noscript>
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <div class="actions">
+        <button value="cancel" autofocus>Cancelar</button>
+        <button class="primary" value="ok" id="confirm-ok">Aceptar</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
