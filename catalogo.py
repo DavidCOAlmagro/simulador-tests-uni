@@ -152,6 +152,47 @@ def valid_url(url):
 
 
 def download_catalog(url, cache):
+    return install_catalog(fetch_catalog(url), cache)
+
+
+def describe_changes(catalog, cache):
+    """Compara el catálogo descargado con el instalado: bancos nuevos, modificados y retirados."""
+    from test_app import parse_text
+
+    root = catalog_root(cache)
+    installed = {}
+    if root:
+        for path in root.rglob("*.txt"):
+            installed[path.relative_to(root).as_posix()] = path.read_bytes().decode("utf-8")  # sin cambiar los saltos de línea
+    new = {}
+    for entry in catalog.get("banks", []):
+        if isinstance(entry, dict) and isinstance(entry.get("path"), str) and isinstance(entry.get("text"), str):
+            new[entry["path"]] = entry["text"]
+    added = [p for p in new if p not in installed]
+    changed = [p for p in new if p in installed and new[p] != installed[p]]
+    removed = [p for p in installed if p not in new]
+    questions = {p: len(parse_text(new[p], p)[1]) for p in added + changed}
+    return {"added": added, "changed": changed, "removed": removed, "questions": questions}
+
+
+def changes_text(changes):
+    """Resume los cambios en una frase por tipo, para enseñarlos antes de actualizar."""
+    def part(label, paths):
+        if not paths:
+            return ""
+        subjects = sorted({" · ".join(Path(p).parts[:-1]) or "Sin asignatura" for p in paths})
+        count = sum(changes["questions"].get(p, 0) for p in paths)
+        noun = "banco" if len(paths) == 1 else "bancos"
+        text = f"{label}: {len(paths)} {noun}"
+        if count:
+            text += f" ({count} preguntas)"
+        return text + " en " + ", ".join(subjects) + ". "
+
+    text = part("Nuevos", changes["added"]) + part("Modificados", changes["changed"]) + part("Retirados", changes["removed"])
+    return text.strip()
+
+
+def fetch_catalog(url):
     if not valid_url(url):
         raise ValueError("Introduce una dirección HTTPS del catálogo.")
     try:
@@ -166,10 +207,9 @@ def download_catalog(url, cache):
     if len(data) > MAX_BYTES:
         raise ValueError("El catálogo supera el tamaño admitido.")
     try:
-        catalog = json.loads(data)
+        return json.loads(data)
     except (UnicodeError, ValueError) as error:
         raise ValueError("El servidor no devolvió un catálogo JSON válido.") from error
-    return install_catalog(catalog, cache)
 
 
 def main():
