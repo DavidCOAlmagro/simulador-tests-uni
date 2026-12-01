@@ -12,6 +12,10 @@ ajustes.json
 # bancos privados de 2.º: solo en este ordenador, nunca en git ni en la web publicada
 /preguntas/2.º/
 
+# instrucciones locales para agentes de IA (llevan rutas de mi PC)
+/AGENTS.md
+/CLAUDE.md
+
 # artefactos generados para pruebas y distribución
 /web/catalogo.json
 /dist/
