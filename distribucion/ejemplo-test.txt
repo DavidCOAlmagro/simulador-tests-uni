@@ -1,17 +1,26 @@
 % Ejemplo de test. Las líneas que empiezan por % son comentarios y no se ven.
 % Copia este archivo, cámbiale las preguntas y cárgalo con «Añadir test (.txt)».
+%
+% IMPORTANTE: la línea E: es la explicación. Escríbela siempre así:
+%   1) Di cuál es la correcta y POR QUÉ, con palabras sencillas.
+%   2) Después, una línea por cada opción mala, explicando por qué NO es la buena.
+% Así quien falle aprende algo y no solo ve «era la b».
 
 @titulo: Mi test de ejemplo
 @tiempo: 10
 @penalizacion: 3
 
-T: Tema 1 - Sumas
-P: ¿Cuánto es 2 + 2?
-a) Tres
-b) Cuatro
-c) Cinco
+T: Tema 1 - Linux básico
+P: ¿Para qué sirve el comando ls en Linux?
+a) Para borrar archivos
+b) Para listar los archivos de una carpeta
+c) Para copiar archivos
+d) Para cambiar de carpeta
 R: b
-E: Dos más dos son cuatro.
+E: La correcta es la b). El nombre ls viene de «list», que en inglés significa «listar». Este comando enseña por pantalla los archivos y carpetas que hay dentro de la carpeta en la que estás, igual que cuando abres una carpeta en el explorador de Windows y miras lo que contiene.
+a) Incorrecta. Para borrar archivos se usa otro comando, rm (de «remove», quitar). ls solo enseña lo que hay, nunca borra nada.
+c) Incorrecta. Para copiar se usa cp (de «copy», copiar). ls no crea copias de nada.
+d) Incorrecta. Para moverte a otra carpeta se usa cd (de «change directory», cambiar de directorio). ls te enseña dónde estás, pero no te mueve.
 Fuente: Mis apuntes, tema 1.
 Verificación: sin revisar
 ---
@@ -20,4 +29,5 @@ a) 2
 b) 3
 c) 4
 R: a, c
-E: Son pares los que se pueden dividir entre 2.
+E: Son correctas la a) y la c). Un número es par cuando se puede repartir en dos grupos iguales sin que sobre nada, es decir, cuando al dividirlo entre 2 el resto es 0. 2 entre 2 es 1 y 4 entre 2 es 2, sin sobrante.
+b) Incorrecta. 3 entre 2 es 1 y sobra 1, así que es impar. Por eso no hay que marcarla.

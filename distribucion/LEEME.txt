@@ -75,13 +75,21 @@ Guarda el archivo en UTF-8. Ejemplo:
     @tiempo: 10
     @penalizacion: 3
 
-    T: Tema 1 - Sumas
-    P: ¿Cuánto es 2 + 2?
-    a) Tres
-    b) Cuatro
-    c) Cinco
+    T: Tema 1 - Linux básico
+    P: ¿Para qué sirve el comando ls en Linux?
+    a) Para borrar archivos
+    b) Para listar los archivos de una carpeta
+    c) Para copiar archivos
+    d) Para cambiar de carpeta
     R: b
-    E: Dos más dos son cuatro.
+    E: La correcta es la b). El nombre ls viene de «list», que en inglés
+    significa «listar». Este comando enseña por pantalla los archivos y
+    carpetas que hay dentro de la carpeta en la que estás.
+    a) Incorrecta. Para borrar archivos se usa otro comando, rm (de «remove»,
+    quitar). ls solo enseña lo que hay, nunca borra nada.
+    c) Incorrecta. Para copiar se usa cp (de «copy», copiar).
+    d) Incorrecta. Para moverte a otra carpeta se usa cd (de «change
+    directory»). ls te enseña dónde estás, pero no te mueve.
     Fuente: Mis apuntes, tema 1.
     Verificación: sin revisar
     ---
@@ -90,13 +98,16 @@ Guarda el archivo en UTF-8. Ejemplo:
     b) 3
     c) 4
     R: a, c
-    E: Son pares los que se pueden dividir entre 2.
+    E: Son correctas la a) y la c). Un número es par cuando al dividirlo
+    entre 2 no sobra nada.
+    b) Incorrecta. 3 entre 2 es 1 y sobra 1, así que es impar.
 
  - P:    la pregunta (puede ocupar varias líneas).
  - a) b) c) ...   las opciones.
  - R:    la letra de la respuesta correcta. Si hay varias, separadas por comas
          (R: a, c).
- - E:    la explicación (opcional).
+ - E:    la explicación. Es opcional, pero es lo que más ayuda a estudiar:
+         mira el apartado "Cómo escribir una buena explicación" más abajo.
  - T:    el tema (opcional). Vale para esa pregunta y las siguientes.
  - ---   separa una pregunta de otra.
  - %     una línea que empieza por % es un comentario.
@@ -109,6 +120,31 @@ Guarda el archivo en UTF-8. Ejemplo:
  - Para el catálogo común, al final de la explicación añade:
        Fuente: de dónde sale la pregunta.
        Verificación: comprobada   (o: deducida por IA / sin revisar)
+
+
+CÓMO ESCRIBIR UNA BUENA EXPLICACIÓN
+-----------------------------------
+La explicación (la línea E:) es lo que se lee al corregir. Una buena
+explicación hace que quien falla aprenda, en vez de ver solo "era la b".
+Sigue estos pasos:
+
+ 1) Empieza diciendo cuál es la correcta y POR QUÉ, con palabras sencillas,
+    como si se lo contaras a alguien que no sabe del tema.
+ 2) Después escribe una línea por cada opción mala, empezando por su letra y
+    la palabra "Incorrecta", y explica por qué NO es la buena: qué dice en
+    realidad, a qué otra cosa corresponde o en qué se equivoca.
+ 3) Si usas un término técnico, explica qué significa la primera vez.
+ 4) No pasa nada si queda larga: mejor clara y completa que corta y críptica.
+    Que se entienda sin tener los apuntes delante.
+ 5) Usa las letras tal como están en las opciones. Cuando la app baraja las
+    opciones, cambia sola las letras de la explicación para que sigan
+    coincidiendo.
+ 6) Termina con la Fuente y la Verificación (apartado 5).
+
+Mal:   E: Es la b.
+Bien:  E: La correcta es la b) porque ... (la razón).
+       a) Incorrecta. ... (por qué falla)
+       c) Incorrecta. ... (por qué falla)
 
 
 CRÉDITOS Y LICENCIA
