@@ -10,7 +10,7 @@ en ficheros .txt muy sencillos, así que cualquiera puede añadir las suyas.
 ## Empieza aquí
 
 1. **[Hacer un test](https://davidcoalmagro.github.io/simulador-tests-uni/)** — en el navegador, sin instalar nada.
-2. **[Descargar para Windows](https://github.com/DavidCOAlmagro/simulador-tests-uni/releases/latest/download/TestAutoescuela.exe)** — un solo archivo `.exe`: se descarga, se abre con doble clic y ya está (no hay que instalar nada ni descomprimir). La primera vez Windows puede avisar de «editor desconocido»: pulsa **Más información** y luego **Ejecutar de todos modos**. Para actualizar las preguntas, usa el botón **Actualizar preguntas** dentro de la app.
+2. **[Descargar para Windows](https://github.com/DavidCOAlmagro/simulador-tests-uni/releases/latest/download/TestAutoescuela-Windows.zip)** — un zip con el programa, un `LEEME.txt` (cómo usarlo y cómo subir tests) y un test de ejemplo. Extráelo (clic derecho, «Extraer todo») y abre `TestAutoescuela.exe` con doble clic; no hay que instalar nada. La primera vez Windows puede avisar de «editor desconocido»: pulsa **Más información** y luego **Ejecutar de todos modos**. Si prefieres solo el programa, también está el [`.exe` suelto](https://github.com/DavidCOAlmagro/simulador-tests-uni/releases/latest/download/TestAutoescuela.exe). Para actualizar las preguntas, usa el botón **Actualizar preguntas** dentro de la app.
 3. **Añadir preguntas** — en la app o en la web, el botón **Añadir test** carga un `.txt` tuyo. Para aportarlo al catálogo común, abre una PR con el fichero en `preguntas/<curso>/<asignatura>/` y sigue las reglas de [catalogo-repo/AGENTS.md](catalogo-repo/AGENTS.md).
 
 Ejemplo mínimo de un `.txt` que puedes copiar:
