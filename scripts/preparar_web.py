@@ -34,6 +34,7 @@ def build_web(output, local=False):
     output.mkdir(parents=True, exist_ok=True)
     for name in ("index.html", "estilo.css", "app.mjs", "bancos.mjs", "quiz.mjs", "offline.js", "portada.png", "icono.png"):
         shutil.copyfile(ROOT / "web" / name, output / name)
+    shutil.copytree(ROOT / "web" / "fotos", output / "fotos", dirs_exist_ok=True)
     address = html.escape(os.environ.get("TESTAUTOESCUELA_CATALOGO", "").strip(), quote=True)
     if address:
         index = output / "index.html"
