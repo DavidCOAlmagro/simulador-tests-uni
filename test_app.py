@@ -132,7 +132,9 @@ def subject_files(course: str, subject: str) -> list[Path]:
 
 
 def bank_identity(path: str | Path) -> str:
-    file = Path(path)
+    # Se resuelve igual que las carpetas raíz: en Windows una ruta temporal puede venir en
+    # formato corto (RUNNER~1) y no coincidiría con la raíz ya resuelta.
+    file = Path(path).resolve()
     cache = CATALOG_CACHE.resolve()
     if file.is_relative_to(cache):
         return "catalogo:" + Path(*file.relative_to(cache).parts[1:]).as_posix()
