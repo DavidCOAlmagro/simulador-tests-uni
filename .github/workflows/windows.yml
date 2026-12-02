@@ -28,10 +28,13 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: node --test tests/quiz.test.mjs tests/catalog.test.mjs
       - run: python scripts/empaquetar_windows.py dist
+      - run: python scripts/crear_zip.py dist/TestAutoescuela.exe dist/TestAutoescuela-Windows.zip
       - uses: actions/upload-artifact@v4
         with:
           name: TestAutoescuela-Windows
-          path: dist/TestAutoescuela.exe
+          path: |
+            dist/TestAutoescuela.exe
+            dist/TestAutoescuela-Windows.zip
           if-no-files-found: error
 
   release:
@@ -47,4 +50,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ github.ref_name }}
-        run: gh release create "$VERSION" TestAutoescuela.exe --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        run: gh release create "$VERSION" TestAutoescuela.exe TestAutoescuela-Windows.zip --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
