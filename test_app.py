@@ -1309,7 +1309,8 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                 session.reaction_photo = group[index]
                 self.settings[key] = (index + 1) % len(group)
                 save_settings(self.settings)
-            return PHOTO_DIR / f"foto-{session.reaction_photo}.png"
+            own = PHOTO_DIR / f"foto-{session.reaction_photo}.png"
+            return own if own.is_file() else APP_DIR / "web" / "fotos" / own.name
 
         def _mine(self, e) -> bool:
             try:

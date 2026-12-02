@@ -1088,6 +1088,16 @@ async function initialise() {
     const [cached, own, photos] = await Promise.all([saved("catalogo"), saved("importados"), saved("fotos")]);
     imported = (own || []).map(bank => ({...bank, course: bank.course || noCourse}));
     setPhotos(photos);
+    if (!photos?.length) {
+      try {
+        const group = await Promise.all([1, 2, 3, 4, 5].map(async number => {
+          const response = await fetch("fotos/foto-" + number + ".png");
+          if (!response.ok) throw Error();
+          return response.blob();
+        }));
+        setPhotos(group);
+      } catch { /* Sin fotos del grupo, los resultados salen sin foto. */ }
+    }
     if (!photos?.length && document.querySelector('meta[name="fotos-locales"]') &&
         ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
       try {
