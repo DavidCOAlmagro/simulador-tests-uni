@@ -5,6 +5,7 @@ Test tipo autoescuela: carga bancos de preguntas desde ficheros .txt.
 Uso:
     python test_app.py [fichero.txt ...]          abre la aplicación
     python test_app.py --check fichero.txt [...]  valida ficheros sin abrir ventana
+    python test_app.py --sync [--catalog-url URL] descarga el catálogo común sin abrir ventana
     python test_app.py --zoom 1.3                 letra más grande
 
 Al arrancar se cargan todos los .txt de la carpeta preguntas/<curso>/<asignatura>/ que
@@ -29,6 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from aiken import convert_aiken, looks_like_aiken
 from catalogo import (IMAGE_EXTENSIONS, catalog_root, changes_text, describe_changes, download_catalog,
                       fetch_catalog, install_catalog, safe_path)
 
@@ -464,6 +466,94 @@ def load_bank(path: Path) -> Bank:
                 questions=questions, warnings=warnings)
 
 
+def load_settings() -> dict:
+    try:
+        return json.loads((DATA_DIR / "ajustes.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(data: dict) -> None:
+    try:
+        path = DATA_DIR / "ajustes.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=1), "utf-8")
+    except OSError:
+        pass
+
+
+def default_catalog_url(settings: dict | None = None) -> str:
+    saved_url = str((settings or {}).get("catalog_url", "")).strip()
+    if saved_url:
+        return saved_url
+    configured = os.environ.get("TESTAUTOESCUELA_CATALOGO", "").strip()
+    if configured:
+        return configured
+    try:
+        return (APP_DIR / "catalogo-url.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def import_into_folder(path: Path, folder: Path, confirm_replace=None) -> tuple[Path | None, list[str]]:
+    """Copia un banco .txt o convierte un archivo Aiken (.txt/.md) a .txt dentro de folder."""
+    dest_name = path.name if path.suffix.lower() == ".txt" else f"{path.stem}.txt"
+    dest = folder / dest_name
+    raw_bytes = path.read_bytes()
+    try:
+        raw_text = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raw_text = raw_bytes.decode("latin-1")
+
+    from_aiken = looks_like_aiken(raw_text)
+    if not from_aiken and path.resolve() == dest.resolve():
+        return dest, []
+    if dest.exists() and confirm_replace is not None and not confirm_replace(dest_name):
+        return None, []
+
+    if from_aiken:
+        canonical, aiken_warnings = convert_aiken(raw_text, source=path.name)
+        if aiken_warnings or not canonical.strip():
+            return None, aiken_warnings or ["El archivo no contiene preguntas."]
+        _, parsed_qs, parsed_warnings = parse_text(canonical, dest_name)
+        if parsed_warnings or not parsed_qs:
+            return None, parsed_warnings or ["El archivo no contiene preguntas."]
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            draft = Path(temp) / dest_name
+            draft.write_text(canonical, encoding="utf-8")
+            bank = load_bank(draft)
+            if bank.warnings or not bank.questions:
+                return None, bank.warnings or ["El archivo no contiene preguntas."]
+            draft.replace(dest)
+        return dest, []
+
+    bank = load_bank(path)
+    if bank.warnings or not bank.questions:
+        return None, bank.warnings or ["El archivo no contiene preguntas."]
+    images = {}
+    for q in bank.questions:
+        for img in image_paths(q.text + "\n" + q.explanation):
+            relative = safe_path(img, IMAGE_EXTENSIONS)
+            src = (path.parent / relative).resolve()
+            target = folder / relative
+            if not src.is_relative_to(path.parent.resolve()) or not target.resolve().is_relative_to(folder.resolve()):
+                raise ValueError(f"La imagen se sale de la carpeta del banco: {img}")
+            if target.exists() and target.read_bytes() != src.read_bytes():
+                raise ValueError(f"Ya existe otra imagen llamada {img}. Renombra la nueva imagen.")
+            if not target.exists():
+                images[target] = src
+    folder.mkdir(parents=True, exist_ok=True)
+    for target, src in images.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        draft = Path(temp) / dest_name
+        shutil.copy2(path, draft)
+        draft.replace(dest)
+    return dest, []
+
+
 # ═══════════════════════════ Fallos guardados ═══════════════════════════
 
 class FailStore:
@@ -620,8 +710,6 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
     from tkinter import filedialog, simpledialog, ttk
     import tkinter.font as tkfont
 
-    SETTINGS_FILE = DATA_DIR / "ajustes.json"
-
     # En Windows con la pantalla al 125 % o más, las medidas se multiplican por este factor.
     scale = {"k": 1.0}
 
@@ -648,19 +736,6 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             ko="#EE8170", ko_soft="#3A211E", on_ko="#24100C",
             blank_soft="#2A2D33", code_bg="#252930", select="#2B3D63"),
     }
-
-    def load_settings() -> dict:
-        try:
-            return json.loads(SETTINGS_FILE.read_text("utf-8"))
-        except (OSError, ValueError):
-            return {}
-
-    def save_settings(data: dict) -> None:
-        try:
-            SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            SETTINGS_FILE.write_text(json.dumps(data, indent=1), "utf-8")
-        except OSError:
-            pass
 
     def int_of(text: str, default: int, lo: int, hi: int = 10 ** 6) -> int:
         try:
@@ -1359,13 +1434,7 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             tk.Label(panel, text="Catálogo común", bg=P["surface"], fg=P["text"], font=F["h2"]).pack(anchor="w")
             tk.Label(panel, text="Dirección del catálogo", bg=P["surface"], fg=P["muted"], font=F["small"]).pack(
                 anchor="w", pady=px((12, 4)))
-            configured = os.environ.get("TESTAUTOESCUELA_CATALOGO", "")
-            if not configured:
-                try:
-                    configured = (APP_DIR / "catalogo-url.txt").read_text(encoding="utf-8").strip()
-                except OSError:
-                    pass
-            self.url = tk.StringVar(value=app.settings.get("catalog_url", configured))
+            self.url = tk.StringVar(value=default_catalog_url(app.settings))
             tk.Entry(panel, textvariable=self.url, font=F["body"], bg=P["surface2"], fg=P["text"],
                      insertbackground=P["text"], relief="flat", highlightthickness=1,
                      highlightbackground=P["border_strong"], highlightcolor=P["accent"]).pack(fill="x", ipady=px(7))
@@ -1791,45 +1860,23 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.on_selection()
 
         def copy_into_subject(self, path: Path) -> Path | None:
-            """Copia el fichero a la carpeta de la asignatura para que se cargue siempre con ella."""
+            """Copia el fichero (o convierte Aiken a .txt) en la carpeta de la asignatura."""
             folder = subject_dir(self.app.course, self.app.subject)
-            dest = folder / path.name
-            if path.resolve() == dest.resolve():
-                return dest
-            if dest.exists() and not self.app.dialog(
+
+            def confirm_replace(dest_name: str) -> bool:
+                return self.app.dialog(
                     "El fichero ya existe",
-                    f"Ya hay un {path.name} en {self.app.course} · {self.app.subject}. "
+                    f"Ya hay un {dest_name} en {self.app.course} · {self.app.subject}. "
                     "¿Quieres reemplazarlo por el nuevo?",
-                    ok="Reemplazar", cancel="Cancelar"):
-                return None
+                    ok="Reemplazar", cancel="Cancelar")
+
             try:
-                bank = load_bank(path)
-                if bank.warnings or not bank.questions:
-                    self.app.dialog("No se pudo importar el banco", "\n".join(bank.warnings[:6])
-                                    or "El archivo no contiene preguntas.")
-                    return None
-                images = {}
-                for q in bank.questions:
-                    for img in image_paths(q.text + "\n" + q.explanation):
-                        relative = safe_path(img, IMAGE_EXTENSIONS)
-                        src = (path.parent / relative).resolve()
-                        target = folder / relative
-                        if not src.is_relative_to(path.parent.resolve()) or not target.resolve().is_relative_to(folder.resolve()):
-                            raise ValueError(f"La imagen se sale de la carpeta del banco: {img}")
-                        if target.exists() and target.read_bytes() != src.read_bytes():
-                            raise ValueError(f"Ya existe otra imagen llamada {img}. Renombra la nueva imagen.")
-                        if not target.exists():
-                            images[target] = src
-                folder.mkdir(parents=True, exist_ok=True)
-                for target, src in images.items():
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src, target)
-                with tempfile.TemporaryDirectory(dir=folder) as temp:
-                    draft = Path(temp) / path.name
-                    shutil.copy2(path, draft)
-                    draft.replace(dest)
+                dest, warnings = import_into_folder(path, folder, confirm_replace=confirm_replace)
             except (OSError, ValueError) as e:
                 self.app.dialog("No se pudo copiar el fichero", f"{path}\n\n{e}")
+                return None
+            if warnings:
+                self.app.dialog("No se pudo importar el banco", "\n".join(warnings[:6]))
                 return None
             return dest
 
@@ -1838,7 +1885,8 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             paths = filedialog.askopenfilenames(
                 parent=self, title=f"Añadir bancos de preguntas a {self.app.course} · {self.app.subject}",
                 initialdir=str(folder if folder.is_dir() else Path.home()),
-                filetypes=[("Ficheros de texto", "*.txt"), ("Todos", "*")])
+                filetypes=[("Bancos de preguntas (.txt, .md)", "*.txt *.md"),
+                           ("Ficheros de texto", "*.txt"), ("Markdown", "*.md"), ("Todos", "*")])
             warns = []
             for p in paths or ():
                 dest = self.copy_into_subject(Path(p))
@@ -2624,16 +2672,45 @@ def check_files(files: list[str]) -> int:
     return 1 if bad else 0
 
 
-def main() -> None:
+def sync_catalog(url: str = "") -> int:
+    settings = load_settings()
+    target = (url or default_catalog_url(settings)).strip()
+    if not target:
+        print("No hay ninguna dirección de catálogo configurada. Usa --catalog-url URL.", file=sys.stderr)
+        return 1
+    try:
+        updated = download_catalog(target, CATALOG_CACHE)
+    except (OSError, ValueError) as e:
+        print(f"No se pudo sincronizar el catálogo: {e}", file=sys.stderr)
+        return 1
+    if url.strip():
+        settings["catalog_url"] = target
+        save_settings(settings)
+    root = catalog_root(CATALOG_CACHE)
+    count = len(list(root.rglob("*.txt"))) if root else 0
+    state = "Catálogo actualizado" if updated else "El catálogo ya estaba al día"
+    print(f"{state}: {count} {'banco' if count == 1 else 'bancos'} en {CATALOG_CACHE}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Test tipo autoescuela con preguntas en .txt")
     ap.add_argument("files", nargs="*", help="ficheros .txt de preguntas")
     ap.add_argument("--check", action="store_true", help="solo valida los ficheros y muestra avisos")
+    ap.add_argument("--sync", action="store_true", help="descarga el catálogo común sin abrir ventana")
+    ap.add_argument("--catalog-url", default="", help="dirección del catalogo.json para sincronizar")
     ap.add_argument("--zoom", type=float, default=1.0, help="factor de tamaño de letra (p. ej. 1.3)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.check:
         files = args.files or [str(p) for c in list_courses() for s in list_subjects(c)
                                for p in subject_files(c, s)]
         sys.exit(check_files(files))
+    if args.sync:
+        sys.exit(sync_catalog(args.catalog_url))
+    if args.catalog_url.strip():
+        settings = load_settings()
+        settings["catalog_url"] = args.catalog_url.strip()
+        save_settings(settings)
     run_gui(args.files, args.zoom)
 
 
