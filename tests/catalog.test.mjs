@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {readCatalog} from "../web/bancos.mjs";
+import {convertAikenToCanonical, looksLikeAiken, parseBank, readCatalog} from "../web/bancos.mjs";
 
 const bank = "P: ¿Cuánto es 2 + 2?\na) 3\nb) 4\nR: b\n";
 
@@ -25,4 +25,54 @@ test("los catálogos antiguos de dos niveles siguen funcionando", async () => {
 
 test("un banco con más de curso/asignatura/fichero se rechaza", async () => {
   await assert.rejects(readCatalog(catalog("3.º/ArCo/extra/sumas.txt")), /ruta no válida/);
+});
+
+test("looksLikeAiken distingue formato Aiken del formato canónico", () => {
+  assert.equal(looksLikeAiken("¿2 + 2?\nA. 3\nB. 4\nANSWER: B\n"), true);
+  assert.equal(looksLikeAiken("¿2 + 2? A. 3 B. 4 RESPUESTA: B"), true);
+  assert.equal(looksLikeAiken(bank), false);
+  assert.equal(looksLikeAiken("Texto libre.\nRespuesta: consultar apuntes.\n"), false);
+});
+
+test("convertAikenToCanonical convierte Aiken, numeradas con rollback, temas y pasa parseBank", async () => {
+  const raw = [
+    "# Tema de pruebas",
+    "",
+    "Sección sin preguntas",
+    "",
+    "[BC01-L11-Q01] ¿Comando para listar?",
+    "A. rm",
+    "B. ls",
+    "ANSWER: B",
+    "",
+    "Ordena los pasos:",
+    "1. Paso uno",
+    "2. Paso dos",
+    "A. 1 y 2",
+    "B. 2 y 1",
+    "ANSWER: A",
+    "",
+    "¿Cuáles son pares?",
+    "1) 2",
+    "2) 3",
+    "3) 4",
+    "RESPUESTA: 1, 3",
+    "",
+    "Pregunta en línea A. Uno B. Dos ANSWER: B",
+  ].join("\n");
+
+  assert.equal(looksLikeAiken(raw), true);
+  const {text, warnings} = convertAikenToCanonical(raw, "aiken.md");
+  assert.deepEqual(warnings, []);
+  const parsed = await parseBank(text, "aiken.md");
+  assert.deepEqual(parsed.warnings, []);
+  assert.equal(parsed.questions.length, 4);
+  assert.equal(parsed.questions[0].topic, "L11");
+  assert.deepEqual(parsed.questions[0].correct, [1]);
+  assert.match(parsed.questions[0].explanation, /Verificación: sin revisar/);
+  assert.match(parsed.questions[1].text, /1\. Paso uno/);
+  assert.deepEqual(parsed.questions[1].options, ["1 y 2", "2 y 1"]);
+  assert.deepEqual(parsed.questions[2].correct, [0, 2]);
+  assert.deepEqual(parsed.questions[3].options, ["Uno", "Dos"]);
+  assert.deepEqual(parsed.questions[3].correct, [1]);
 });

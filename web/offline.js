@@ -1,5 +1,9 @@
-const cacheName = "testautoescuela-web-v7";
-const assets = ["./", "./index.html", "./estilo.css", "./app.mjs", "./bancos.mjs", "./quiz.mjs", "./portada.png", "./icono.png", "./catalogo.json"];
+const cacheName = "testautoescuela-web-v8";
+const assets = [
+  "./", "./index.html", "./estilo.css", "./app.mjs", "./bancos.mjs", "./quiz.mjs",
+  "./portada.png", "./icono.png", "./catalogo.json",
+  "./fotos/foto-1.png", "./fotos/foto-2.png", "./fotos/foto-3.png", "./fotos/foto-4.png", "./fotos/foto-5.png",
+];
 const urls = new Set(assets.map(path => new URL(path, self.registration.scope).href));
 
 self.addEventListener("install", event => {

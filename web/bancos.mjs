@@ -206,3 +206,347 @@ export async function decodeFile(file) {
   try { return new TextDecoder("utf-8", {fatal: true}).decode(bytes); }
   catch { return Array.from(new Uint8Array(bytes), byte => String.fromCharCode(byte)).join(""); }
 }
+
+const aikenIdSource = "[A-Z0-9]+(?:\\s*-\\s*L\\d+)?\\s*-\\s*Q\\d+";
+const aikenBracketId = /^\[([^\]\n]+)\]\s*/;
+const aikenLeadingId = new RegExp("^(" + aikenIdSource + ")\\s*[-–—:]?\\s*", "i");
+const aikenNoise = /^pregunta\s*:\s*/i;
+const aikenOption = /^([a-h])[.):]\s*(.*)$/i;
+const aikenNumOption = /^([1-8])[.):]\s+(.+)$/;
+const aikenAnswerLine = /^(?:ANSWER|RESPUESTA)\s*:\s*(.*)$/i;
+const aikenAnswerValueLine = /^(?:ANSWER|RESPUESTA)\s*:\s*[a-h1-8][.)]?(?:\s*,\s*[a-h1-8][.)]?)*$/i;
+const aikenInlineAnswer = /\s+((?:ANSWER|RESPUESTA)\s*:\s*[a-h1-8](?:\s*,\s*[a-h1-8])*)\s*$/i;
+const aikenLeadingAnswerId = new RegExp(
+  "^((?:ANSWER|RESPUESTA)\\s*:\\s*[a-h1-8](?:\\s*,\\s*[a-h1-8])*)\\s+(" + aikenIdSource + "\\b.*)$", "i"
+);
+const aikenLeadingAnswerGap = /^((?:ANSWER|RESPUESTA)\s*:\s*[a-h1-8](?:\s*,\s*[a-h1-8])*)(?:\t| {2,})(\S.*)$/i;
+const aikenMarkdownHeading = /^#{1,6}\s+\S/;
+const aikenInlineOptionMarker = /(^|\s)([a-h])([.):])(?=\s)/gi;
+const aikenFenceOpen = /^(`{3,})[^`]*$/;
+const aikenTopicInId = /(?:^|-)\s*(L\d+)\b/i;
+const aikenDefaultExplanation = "Respuesta importada en formato Aiken, sin revisar.\nVerificación: sin revisar";
+
+function splitAikenPrompt(text) {
+  const cleaned = text.trim().replace(aikenNoise, "");
+  const match = aikenBracketId.exec(cleaned) || aikenLeadingId.exec(cleaned);
+  return match ? [match[1], cleaned.slice(match[0].length).replace(aikenNoise, "")] : ["", cleaned];
+}
+
+function normalizeAikenTopic(value) {
+  const match = /^L(\d+)$/i.exec(value.trim());
+  return match ? "L" + String(Number(match[1])).padStart(2, "0") : value.trim();
+}
+
+function normalizeAikenStem(text) {
+  const [, prompt] = splitAikenPrompt(text.normalize("NFKC"));
+  return [...prompt.toLowerCase()].filter(ch => /[\p{L}\p{N}]/u.test(ch)).join("");
+}
+
+function splitInlineAiken(raw, nextLetter = "a", nextLine = "", hasOptions = false) {
+  const line = raw.trim();
+  if (!line) return [raw];
+  const lead = aikenLeadingAnswerId.exec(line) || aikenLeadingAnswerGap.exec(line);
+  if (lead) return [lead[1].trim(), ...splitInlineAiken(lead[2], "a", nextLine, false)];
+  const answerMatch = aikenInlineAnswer.exec(line);
+  let trailingAnswer = answerMatch && answerMatch.index > 0 ? answerMatch[1].trim() : "";
+  const body = trailingAnswer ? line.slice(0, answerMatch.index).trimEnd() : line;
+
+  const candidates = [];
+  for (const match of body.matchAll(aikenInlineOptionMarker)) {
+    const letter = match[2];
+    candidates.push({
+      pos: match.index + match[1].length,
+      letter: letter.toLowerCase(),
+      upper: letter === letter.toUpperCase(),
+      sep: match[3],
+    });
+  }
+  let best = null;
+  const startLetters = nextLetter === "a" ? ["a"] : ["a", nextLetter];
+  for (const startCh of startLetters) {
+    for (const sep of [".", ")", ":"]) {
+      for (const upper of [true, false]) {
+        const filtered = candidates.filter(c => c.upper === upper && c.sep === sep);
+        const starts = [];
+        filtered.forEach((c, idx) => {
+          if (c.letter === startCh && (startCh === "a" || c.pos === 0)) starts.push(idx);
+        });
+        for (let i = starts.length - 1; i >= 0; i--) {
+          const si = starts[i];
+          const seq = [filtered[si]];
+          let expected = startCh.charCodeAt(0) + 1;
+          for (let j = si + 1; j < filtered.length; j++) {
+            if (filtered[j].letter.charCodeAt(0) === expected) {
+              seq.push(filtered[j]);
+              expected++;
+            }
+          }
+          if (seq.length >= 2) {
+            if (!best || seq.length > best.length) best = seq;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (best) {
+    if (best[0].pos > 0) {
+      const wideGap = /(?:\t| {2,})$/.test(body.slice(0, best[0].pos));
+      if (!trailingAnswer && !wideGap) best = null;
+    } else if (!trailingAnswer) {
+      const nextOpt = aikenOption.exec(nextLine);
+      if (nextOpt && nextOpt[1].toLowerCase() === best[1].letter) best = null;
+    }
+  }
+
+  if (trailingAnswer && !best && !hasOptions && !aikenOption.test(body)) trailingAnswer = "";
+  if (!best && !trailingAnswer) return [raw];
+
+  const parts = [];
+  if (best) {
+    const prefix = body.slice(0, best[0].pos).trim();
+    if (prefix) parts.push(prefix);
+    best.forEach((entry, idx) => {
+      const end = idx + 1 < best.length ? best[idx + 1].pos : body.length;
+      parts.push(body.slice(entry.pos, end).trim());
+    });
+  } else if (body) {
+    parts.push(body);
+  }
+  if (trailingAnswer) parts.push(trailingAnswer);
+  return parts;
+}
+
+export function looksLikeAiken(text) {
+  let openFence = 0;
+  let hasP = false;
+  let hasR = false;
+  let hasAikenAnswer = false;
+  const rawLines = text.replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
+  for (const raw of rawLines) {
+    const line = raw.trim();
+    if (openFence) {
+      if (/^`+$/.test(line) && line.length >= openFence) openFence = 0;
+      continue;
+    }
+    const marker = aikenFenceOpen.exec(line);
+    if (marker) {
+      openFence = marker[1].length;
+      continue;
+    }
+    if (/^P\s*:/.test(line)) hasP = true;
+    else if (/^R\s*:/.test(line)) hasR = true;
+    else if (
+      aikenAnswerValueLine.test(line) ||
+      aikenInlineAnswer.test(line) ||
+      aikenLeadingAnswerId.test(line) ||
+      aikenLeadingAnswerGap.test(line)
+    ) {
+      hasAikenAnswer = true;
+    }
+  }
+  return hasAikenAnswer && !(hasP && hasR);
+}
+
+export function convertAikenToCanonical(text, name = "<texto>", {title = "", dedupe = false} = {}) {
+  const questions = [];
+  const warnings = [];
+  const prefix = name ? name + ":" : "Línea ";
+  let current = null;
+  let target = "";
+  let openFence = 0;
+  let numericOptions = false;
+
+  const warn = (lineNo, message) => {
+    warnings.push(prefix + lineNo + ": " + message);
+    if (current) current.invalid = true;
+  };
+  const checkFence = value => {
+    const marker = aikenFenceOpen.exec(value.trim());
+    if (marker) openFence = marker[1].length;
+  };
+  const append = segment => {
+    if (target === "prompt") current.prompt += (current.prompt ? "\n" : "") + segment;
+    else {
+      const prev = current.options.get(target);
+      current.options.set(target, prev + (prev ? "\n" : "") + segment);
+    }
+  };
+  const finish = () => {
+    if (!current) return;
+    current.prompt = current.prompt.trim();
+    for (const [k, v] of current.options) current.options.set(k, v.trim());
+    let problem = null;
+    if (!current.prompt) problem = "pregunta sin texto";
+    else if (current.options.size < 2) problem = "hacen falta al menos 2 opciones";
+    else if ([...current.options.values()].some(v => !v)) problem = "hay una opción vacía";
+    else if (!current.answers.length) problem = "falta la respuesta (ANSWER: o RESPUESTA:)";
+    else if (new Set(current.answers).size !== current.answers.length ||
+             current.answers.some(letter => !current.options.has(letter))) {
+      problem = "la respuesta no corresponde a ninguna opción";
+    }
+    if (problem) warnings.push(prefix + current.line + ": " + problem + "; se salta la pregunta");
+    else if (!current.invalid) questions.push(current);
+    current = null;
+    target = "";
+    numericOptions = false;
+  };
+
+  const rawLines = text.replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
+  const nextNonempty = new Array(rawLines.length).fill("");
+  let upcoming = "";
+  for (let i = rawLines.length - 1; i >= 0; i--) {
+    nextNonempty[i] = upcoming;
+    const stripped = rawLines[i].trim();
+    if (stripped) upcoming = stripped;
+  }
+
+  for (let index = 0; index < rawLines.length; index++) {
+    const raw = rawLines[index];
+    const number = index + 1;
+    let segments;
+    if (!openFence) {
+      let lastKey;
+      if (current && current.options.size) {
+        for (const key of current.options.keys()) lastKey = key;
+      }
+      const nextLetter = lastKey && lastKey < "h" ? String.fromCharCode(lastKey.charCodeAt(0) + 1) : "a";
+      segments = splitInlineAiken(raw, nextLetter, nextNonempty[index], Boolean(current && current.options.size));
+    } else {
+      segments = [raw];
+    }
+
+    for (const segment of segments) {
+      const line = segment.trim();
+      if (openFence) {
+        append(segment);
+        if (/^`+$/.test(line) && line.length >= openFence) openFence = 0;
+        continue;
+      }
+      if (current && target) {
+        checkFence(line);
+        if (openFence) {
+          append(segment);
+          continue;
+        }
+      }
+
+      const opt = aikenOption.exec(line);
+      let numOpt = null;
+      if (!opt && current) {
+        const candidate = aikenNumOption.exec(line);
+        if (candidate && (
+          (!current.options.size && candidate[1] === "1") ||
+          (numericOptions && Number(candidate[1]) === current.options.size + 1)
+        )) {
+          numOpt = candidate;
+        }
+      }
+      const ans = aikenAnswerLine.exec(line);
+
+      if (opt || numOpt || ans) {
+        if (!current) {
+          warn(number, "campo sin enunciado: " + line);
+          continue;
+        }
+        if (opt) {
+          if (numericOptions && opt[1].toLowerCase() === "a") {
+            let idx = 1;
+            for (const val of current.options.values()) {
+              current.prompt += (current.prompt ? "\n" : "") + idx + ". " + val;
+              idx++;
+            }
+            current.options.clear();
+            numericOptions = false;
+          }
+          target = opt[1].toLowerCase();
+          if (current.options.has(target)) warn(number, "opción repetida: " + target);
+          current.options.set(target, opt[2]);
+          checkFence(opt[2]);
+        } else if (numOpt) {
+          numericOptions = true;
+          target = String.fromCharCode(97 + Number(numOpt[1]) - 1);
+          current.options.set(target, numOpt[2]);
+          checkFence(numOpt[2]);
+        } else {
+          if (current.answers.length) warn(number, "respuesta repetida");
+          const rawAnswer = ans[1].trim();
+          const tokens = [];
+          if (rawAnswer) {
+            for (const rawTok of rawAnswer.split(",")) {
+              let tok = rawTok.trim().replace(/[.)]+$/, "").toLowerCase();
+              if (/^[1-8]$/.test(tok)) tok = String.fromCharCode(97 + Number(tok) - 1);
+              tokens.push(tok);
+            }
+          }
+          current.answers = tokens;
+          target = "";
+          finish();
+        }
+        continue;
+      }
+
+      if (!current && aikenMarkdownHeading.test(line)) continue;
+
+      const hasId = Boolean(line && splitAikenPrompt(line)[0]);
+      if (line && (!current || hasId)) {
+        if (current && !current.id && !current.options.size && !current.answers.length) {
+          current = null;
+        } else {
+          finish();
+        }
+        const [identifier, prompt] = splitAikenPrompt(line);
+        const topicMatch = aikenTopicInId.exec(identifier);
+        const topic = topicMatch ? normalizeAikenTopic(topicMatch[1]) : "";
+        current = {prompt, options: new Map(), answers: [], topic, id: identifier, line: number, invalid: false};
+        target = "prompt";
+        checkFence(prompt);
+      } else if (current && target) {
+        append(segment);
+      } else if (line) {
+        warn(number, "texto fuera de pregunta: " + line);
+      }
+    }
+  }
+
+  if (openFence) warn(current ? current.line : rawLines.length, "bloque de código sin cerrar");
+  finish();
+
+  let finalQuestions = questions;
+  if (dedupe) {
+    const seen = new Set();
+    finalQuestions = [];
+    for (const q of questions) {
+      const opts = [...q.options.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => k + ":" + v.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase());
+      const key = JSON.stringify([normalizeAikenStem(q.prompt), opts, q.answers]);
+      if (!seen.has(key)) {
+        seen.add(key);
+        finalQuestions.push(q);
+      }
+    }
+  }
+
+  if (!finalQuestions.length) return {text: "", warnings};
+
+  const out = [];
+  const cleanTitle = title.trim();
+  if (cleanTitle) out.push("@titulo: " + cleanTitle, "");
+  let lastTopic = "";
+  for (const q of finalQuestions) {
+    if (q.topic !== lastTopic) {
+      lastTopic = q.topic;
+      if (out.length && out.at(-1) !== "") out.push("");
+      out.push(lastTopic ? "T: " + lastTopic : "T:", "");
+    }
+    const identifier = q.id ? "[" + q.id + "] " : "";
+    out.push("P: " + identifier + q.prompt);
+    for (const [letter, value] of q.options) out.push(letter + ") " + value);
+    out.push("R: " + q.answers.join(", "));
+    out.push("E: " + aikenDefaultExplanation);
+    out.push("---", "");
+  }
+  return {text: out.join("\n").trim() + "\n", warnings};
+}

@@ -1,4 +1,4 @@
-import {decodeFile, imageLine, parseBank, readCatalog, readImages} from "./bancos.mjs";
+import {convertAikenToCanonical, decodeFile, imageLine, looksLikeAiken, parseBank, readCatalog, readImages} from "./bancos.mjs";
 import {newSession, reaction, remapLetters, sampleByTopic, score, shuffle, status} from "./quiz.mjs";
 
 const main = document.querySelector("main");
@@ -25,8 +25,13 @@ let course = preferences.course || "";
 let subject = preferences.subject || "";
 let mode = preferences.mode || "practica";
 let selected = new Set(preferences.banks || []);
-let options = {topic: allTopics, count: 15, time: 0, penalty: 0, shuffleQuestions: true, shuffleOptions: true,
-               ...preferences.test};
+const savedTest = preferences.test || {};
+const initialTopics = Array.isArray(savedTest.topics)
+  ? savedTest.topics.filter(item => typeof item === "string" && item && item !== allTopics)
+  : savedTest.topic && savedTest.topic !== allTopics ? [savedTest.topic] : [];
+let options = {count: 15, time: 0, penalty: 0, shuffleQuestions: true, shuffleOptions: true,
+               ...savedTest, topics: [...new Set(initialTopics)]};
+delete options.topic;
 let screen = "";
 let session;
 let review;
@@ -196,7 +201,7 @@ function pool(onlyFailures = mode === "repaso") {
   for (const bank of currentBanks()) {
     if (!selected.has(bank.id)) continue;
     for (const q of bank.questions) {
-      if ((options.topic === allTopics || q.topic === options.topic) &&
+      if ((!options.topics.length || options.topics.includes(q.topic)) &&
           (!onlyFailures || Object.hasOwn(failures[subject] || {}, q.key)) && !items.has(q.key)) items.set(q.key, q);
     }
   }
@@ -207,8 +212,11 @@ function updateHome() {
   const bankList = main.querySelector("#bank-list");
   bankList.replaceChildren();
   const banks = currentBanks();
-  for (const bank of banks) {
-    const label = node("label", "", "choice bank");
+  const multiBank = banks.length > 1;
+  main.querySelector("#bank-quick").hidden = !multiBank;
+  for (const [index, bank] of banks.entries()) {
+    const row = node("div", "", "choice bank");
+    const label = node("label", "", "bank-pick");
     const input = node("input");
     input.type = "checkbox";
     input.checked = selected.has(bank.id);
@@ -221,7 +229,18 @@ function updateHome() {
     const text = node("span", "", "text");
     text.append(node("strong", bank.title), node("small", bank.questions.length + " preguntas"));
     label.append(input, text);
-    bankList.append(label);
+    row.append(label);
+    if (multiBank) {
+      const solo = button("Solo este", () => {
+        selected = new Set([bank.id]);
+        updateHome();
+        saveHome();
+        bankList.children[index]?.querySelector(".bank-solo")?.focus();
+      }, "small-btn bank-solo");
+      solo.setAttribute("aria-label", "Seleccionar solo " + bank.title);
+      row.append(solo);
+    }
+    bankList.append(row);
   }
   if (!banks.length) bankList.append(node("p", "Todavía no hay bancos. Abre «Actualizar preguntas» para añadir uno.", "panel muted"));
   refreshSettings();
@@ -229,24 +248,55 @@ function updateHome() {
 
 function refreshSettings() {
   const banks = currentBanks().filter(bank => selected.has(bank.id));
-  const topics = [...new Set(banks.flatMap(bank => bank.questions.map(q => q.topic).filter(Boolean)))].sort();
-  if (![allTopics, ...topics].includes(options.topic)) options.topic = allTopics;
-  setSelect(main.querySelector("#topic"), [allTopics, ...topics], options.topic);
+  const topics = [...new Set(banks.flatMap(bank => bank.questions.map(q => q.topic).filter(Boolean)))]
+    .sort((a, b) => a.localeCompare(b, "es", {numeric: true}));
+  options.topics = options.topics.filter(topic => topics.includes(topic));
+  const topicField = main.querySelector("#topic-field");
+  const topicChips = main.querySelector("#topic-chips");
+  topicField.hidden = !topics.length;
+  if (topics.length) {
+    const allBtn = button(allTopics, () => {
+      options.topics = [];
+      refreshSettings();
+      saveHome();
+      topicChips.firstElementChild?.focus();
+    });
+    allBtn.setAttribute("aria-pressed", String(!options.topics.length));
+    const chips = topics.map((topic, index) => {
+      const chip = button(topic, () => {
+        if (options.topics.includes(topic)) options.topics = options.topics.filter(item => item !== topic);
+        else options.topics = [...options.topics, topic];
+        refreshSettings();
+        saveHome();
+        topicChips.children[index + 1]?.focus();
+      });
+      chip.setAttribute("aria-pressed", String(options.topics.includes(topic)));
+      return chip;
+    });
+    topicChips.replaceChildren(allBtn, ...chips);
+  } else {
+    topicChips.replaceChildren();
+  }
   const count = pool().length;
   const fails = pool(false).filter(q => Object.hasOwn(failures[subject] || {}, q.key)).length;
+  const subjectFails = Object.keys(failures[subject] || {}).length;
   const descriptions = {
     practica: "Corrige al momento y lee la explicación.",
     examen: "Responde a tu ritmo o con tiempo límite. Se corrige al entregar.",
     repaso: fails ? "Practica las preguntas que tienes pendientes de repasar." : "Todavía no tienes fallos para repasar.",
   };
   main.querySelector("#mode-description").textContent = descriptions[mode];
+  main.querySelector("#clear-fails").hidden = !subjectFails;
   const start = main.querySelector("#start");
   start.textContent = startNames[mode];
   start.disabled = !count;
   main.querySelector("#practice-empty").hidden = mode !== "repaso" || count > 0;
   const quantity = Math.min(count, options.count);
+  const topicSummary = !options.topics.length ? allTopics
+    : options.topics.length === 1 ? options.topics[0]
+    : options.topics.length + " temas";
   main.querySelector("#summary").textContent = count
-    ? quantity + (quantity === 1 ? " pregunta" : " preguntas") + " · " + options.topic
+    ? quantity + (quantity === 1 ? " pregunta" : " preguntas") + " · " + topicSummary
     : mode === "repaso" ? "" : "Elige un banco con preguntas para empezar.";
   for (const control of main.querySelectorAll("[data-mode]")) {
     control.setAttribute("aria-pressed", control.dataset.mode === mode);
@@ -275,13 +325,20 @@ function home(focus = true) {
           <button type="button" data-mode="practica">Práctica</button>
           <button type="button" data-mode="examen">Examen</button>
           <button type="button" data-mode="repaso">Repaso</button>
-        </div><p class="muted" id="mode-description"></p>
+        </div>
+        <div class="mode-meta">
+          <p class="muted" id="mode-description"></p>
+          <button type="button" class="small-btn danger" id="clear-fails" hidden>Borrar fallos</button>
+        </div>
         <p class="muted" id="summary"></p>
         <button class="primary start" type="button" id="start"></button>
         <button type="button" id="practice-empty" hidden>Volver a práctica</button>
         <details><summary>Ajustes del test</summary>
           <div class="settings">
-            <label class="field">Tema<select id="topic"></select></label>
+            <div class="field" id="topic-field">
+              <span>Temas</span>
+              <div class="chips" id="topic-chips" role="group" aria-label="Filtrar por tema"></div>
+            </div>
             <div class="settings-row">
               <label class="field">Preguntas<input type="number" id="count" min="1" max="9999"></label>
               <label class="field">Tiempo (min)<input type="number" id="time" min="0" max="600"></label>
@@ -293,7 +350,16 @@ function home(focus = true) {
           </div>
         </details>
       </section>
-      <section class="home-banks"><h2>Bancos de preguntas</h2><div class="bank-list stack" id="bank-list"></div></section>
+      <section class="home-banks">
+        <div class="spread bank-header">
+          <h2>Bancos de preguntas</h2>
+          <div class="actions bank-quick" id="bank-quick" hidden>
+            <button type="button" class="small-btn" id="banks-all">Todos</button>
+            <button type="button" class="small-btn" id="banks-none">Ninguno</button>
+          </div>
+        </div>
+        <div class="bank-list stack" id="bank-list"></div>
+      </section>
     </div>
     <div class="actions mobile-update question-tools">
       <button class="updates" type="button">Actualizar preguntas</button>
@@ -311,7 +377,7 @@ function home(focus = true) {
     const available = subjectsFor(course);
     subject = available.includes(subject) ? subject : available[0] || "Sin asignatura";
     selected = new Set(currentBanks().map(bank => bank.id));
-    options.topic = allTopics;
+    options.topics = [];
     useBankDefaults();
     saveHome();
     home(false);
@@ -319,7 +385,7 @@ function home(focus = true) {
   subjectControl.addEventListener("change", () => {
     subject = subjectControl.value;
     selected = new Set(currentBanks().map(bank => bank.id));
-    options.topic = allTopics;
+    options.topics = [];
     useBankDefaults();
     showOptions();
     updateHome();
@@ -334,6 +400,29 @@ function home(focus = true) {
     control.addEventListener("click", () => switchMode(control.dataset.mode));
   }
   main.querySelector("#practice-empty").addEventListener("click", () => switchMode("practica"));
+  main.querySelector("#clear-fails").addEventListener("click", async () => {
+    const total = Object.keys(failures[subject] || {}).length;
+    if (!total) return;
+    const detail = total === 1
+      ? "Se olvidará la pregunta que tenías marcada como fallada en " + subject + ". No se puede deshacer."
+      : "Se olvidarán las " + total + " preguntas que tenías marcadas como falladas en " + subject + ". No se puede deshacer.";
+    if (await confirmAction("Borrar fallos guardados", detail, "Borrar")) {
+      delete failures[subject];
+      saveLocal("fallos", failures);
+      refreshSettings();
+      notice.textContent = "Fallos borrados.";
+    }
+  });
+  main.querySelector("#banks-all").addEventListener("click", () => {
+    for (const bank of currentBanks()) selected.add(bank.id);
+    updateHome();
+    saveHome();
+  });
+  main.querySelector("#banks-none").addEventListener("click", () => {
+    for (const bank of currentBanks()) selected.delete(bank.id);
+    updateHome();
+    saveHome();
+  });
   for (const control of main.querySelectorAll(".updates")) control.addEventListener("click", () => updates());
   for (const control of main.querySelectorAll(".add-bank")) control.addEventListener("click", () => {
     updates();
@@ -355,11 +444,6 @@ function home(focus = true) {
     }
   });
   main.querySelector("#start").addEventListener("click", start);
-  main.querySelector("#topic").addEventListener("change", event => {
-    options.topic = event.target.value;
-    refreshSettings();
-    saveHome();
-  });
   for (const [id, min, max] of [["count", 1, 9999], ["time", 0, 600], ["penalty", 0, 1e6]]) {
     const input = main.querySelector("#" + id);
     input.addEventListener("change", () => {
@@ -844,14 +928,14 @@ function updates(focus = true) {
             <datalist id="courses-list"></datalist>
             <label class="field">Asignatura<input type="text" list="subjects-list" id="import-subject" required maxlength="100"></label>
             <datalist id="subjects-list"></datalist>
-            <label class="field">Archivo .txt<input id="bank-file" type="file" accept=".txt,text/plain" required></label>
+            <label class="field">Archivo .txt o .md<input id="bank-file" type="file" accept=".txt,.md,text/plain,text/markdown" required></label>
             <button type="submit">Añadir test</button>
           </form>
           <p role="status" id="import-status"></p>
         </section>
         <section class="panel stack" id="format-help"><h2>Cómo subir tus tests</h2>
           <ol class="steps">
-            <li>Escribe tus preguntas en un archivo <strong>.txt</strong> (guárdalo en UTF-8) con el formato de abajo.</li>
+            <li>Escribe tus preguntas en un archivo <strong>.txt</strong> (guárdalo en UTF-8) con el formato de abajo. Si importas un archivo <strong>.txt</strong> o <strong>.md</strong> en formato Aiken (con <code>ANSWER:</code> o <code>RESPUESTA:</code>), se convierte solo al añadirlo.</li>
             <li>Elige el curso y la asignatura, selecciona el archivo y pulsa <strong>Añadir test</strong>. Se queda solo en este navegador: nadie más lo ve.</li>
             <li>Para que lo tengan todos, propónlo al
               <a href="https://github.com/DavidCOAlmagro/simulador-tests-catalogo" target="_blank" rel="noopener">catálogo común</a>:
@@ -1029,27 +1113,38 @@ async function importBank(event) {
     const validName = value => value && !/[<>:"\\|?*\/\x00-\x1f]/.test(value) && !value.startsWith(".");
     if (!validName(courseName)) throw Error("Escribe un nombre de curso válido.");
     if (!validName(subjectName)) throw Error("Escribe un nombre de asignatura válido.");
-    if (!file || !/\.txt$/i.test(file.name) || file.size > 5 * 1024 * 1024) throw Error("Elige un .txt de hasta 5 MB.");
-    const parsed = await parseBank(await decodeFile(file), file.name);
+    if (!file || !/\.(txt|md)$/i.test(file.name) || file.size > 5 * 1024 * 1024) throw Error("Elige un .txt o .md de hasta 5 MB.");
+    const rawText = await decodeFile(file);
+    const fromAiken = looksLikeAiken(rawText);
+    let bankText = rawText;
+    if (fromAiken) {
+      const converted = convertAikenToCanonical(rawText, file.name);
+      if (converted.warnings.length || !converted.text.trim()) {
+        throw Error(converted.warnings[0] || "El archivo no contiene preguntas válidas en formato Aiken.");
+      }
+      bankText = converted.text;
+    }
+    const parsed = await parseBank(bankText, file.name);
     if (!parsed.questions.length || parsed.warnings.length) throw Error(parsed.warnings[0] || "El archivo no contiene preguntas.");
     const id = "local:" + courseName + "/" + subjectName + "/" + file.name;
     if (imported.some(bank => bank.id === id)) throw Error("Ese banco ya existe. Cambia el nombre del archivo para conservar ambas versiones.");
     const missingImages = parsed.questions.some(q => readImages(q.text + "\n" + q.explanation).length);
     const bank = {id, course: courseName, subject: subjectName, name: file.name,
-                  title: parsed.settings.titulo || file.name.slice(0, -4), ...parsed};
+                  title: parsed.settings.titulo || file.name.replace(/\.(txt|md)$/i, ""), ...parsed};
     await saved("importados", [...imported, bank]);
     imported.push(bank);
     if (course !== courseName || subject !== subjectName) {
       course = courseName;
       subject = subjectName;
       selected = new Set(currentBanks().map(entry => entry.id));
-      options.topic = allTopics;
+      options.topics = [];
       useBankDefaults();
     }
     selected.add(id);
     saveHome();
     form.querySelector("#bank-file").value = "";
-    message.textContent = "Banco añadido." + (missingImages ? " Las imágenes externas del .txt se muestran como texto alternativo." : "");
+    message.textContent = (fromAiken ? "Banco añadido (convertido desde formato Aiken)." : "Banco añadido.") +
+      (missingImages ? " Las imágenes externas del .txt se muestran como texto alternativo." : "");
   } catch (error) { message.textContent = "No se pudo importar. " + error.message; }
   finally { submit.disabled = false; }
 }
