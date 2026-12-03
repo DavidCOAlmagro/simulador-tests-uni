@@ -221,6 +221,7 @@ export async function readCatalog(data) {
       if (originalKeys && Object.hasOwn(originalKeys, question.key)) question.key = originalKeys[question.key];
       question.images = Object.create(null);
       question.file = name;
+      if (entry.questionLanguage === "en") question.language = "en";
       for (const relative of readImages(question.text + "\n" + question.explanation)) {
         const imagePath = parts.slice(0, -1).concat(relative).join("/");
         if (!Object.hasOwn(images, imagePath)) throw Error(name + ": falta la imagen " + relative);
