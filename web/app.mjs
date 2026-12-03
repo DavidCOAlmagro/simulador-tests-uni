@@ -1,4 +1,4 @@
-import {studyResourcesFor} from "./siStudyResources.mjs";
+import {guideTopics, sections, studyResourcesFor} from "./siStudyResources.mjs";
 import {chooseAimaPdf, configureStudyReader, openAimaPage, openStudyGuide, prepareStudyGuide} from "./siStudyReader.mjs";
 import {convertAikenToCanonical, decodeFile, decryptPrivate, imageLine, looksLikeAiken, parseBank, readCatalog, readImages} from "./bancos.mjs";
 import {newSession, reaction, remapLetters, sampleByTopic, score, shuffle, status} from "./quiz.mjs";
@@ -98,13 +98,26 @@ function externalLink(label, url) {
   return link;
 }
 
+function studyLink(label, kind, value, open) {
+  const link = node("a", label, "small-btn");
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set(kind, value);
+  link.href = url.href;
+  link.addEventListener("click", event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    open();
+  });
+  return link;
+}
+
 function siStudyResources(question) {
   const {topic, title, aima} = studyResourcesFor(question);
   const resources = node("div", "", "actions study-resources");
-  resources.append(button("Guía · " + title, () => openStudyGuide(topic), "small-btn"));
+  resources.append(studyLink("Guía · " + title, "guia", topic, () => openStudyGuide(topic)));
   if (aima) {
-    resources.append(button("AIMA · § " + aima.section + " · p. " + aima.page,
-      () => openAimaPage(aima), "small-btn"));
+    resources.append(studyLink("AIMA · § " + aima.section + " · p. " + aima.page, "aima", aima.section,
+      () => openAimaPage(aima)));
   }
   return resources;
 }
@@ -393,7 +406,9 @@ function home(focus = true) {
   const studyStatus = node("span");
   studyStatus.setAttribute("role", "status");
   main.querySelector("#si-notes").append(
-    button("Apuntes de Sistemas Inteligentes", () => openStudyGuide(), "small-btn"),
+    studyLink("Apuntes de Sistemas Inteligentes", "guia", "inicio", () => openStudyGuide()),
+    studyLink("AIMA · Decisiones secuenciales", "aima", "16.1", () => openAimaPage({section: "16.1", page: sections["16.1"]})),
+    studyLink("AIMA · Aprendizaje por refuerzo", "aima", "23.1", () => openAimaPage({section: "23.1", page: sections["23.1"]})),
     button("Elegir PDF de AIMA Global, 4.ª ed.", () => chooseAimaPdf(studyStatus), "small-btn"),
     studyStatus);
   const courseControl = main.querySelector("#course");
@@ -1371,4 +1386,10 @@ async function initialise() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./offline.js").catch(() => {});
 }
 
-initialise();
+initialise().then(() => {
+  const params = new URLSearchParams(location.search);
+  const section = params.get("aima");
+  const topic = params.get("guia");
+  if (Object.hasOwn(sections, section)) openAimaPage({section, page: sections[section]});
+  else if (topic === "inicio" || Object.hasOwn(guideTopics, topic)) openStudyGuide(topic);
+});

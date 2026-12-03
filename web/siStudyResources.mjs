@@ -1,4 +1,4 @@
-const sections = {
+export const sections = {
   "2.1": 54, "2.2": 57, "2.3": 60, "2.4": 65,
   "3.1": 81, "3.2": 84, "3.3": 89, "3.4": 94, "3.5": 102, "3.6": 115,
   "4.1": 128, "4.1.1": 128, "4.1.2": 131, "4.1.4": 133, "5.1": 164, "5.2": 169, "5.3": 175,
@@ -8,7 +8,7 @@ const sections = {
   "23.1": 840, "23.2": 842, "23.2.1": 843, "23.2.2": 844, "23.2.3": 844,
   "23.3": 848, "23.3.1": 848, "23.3.3": 852,
 };
-const guideTopics = {
+export const guideTopics = {
   agentes: ["Agentes inteligentes", "2.1"],
   busqueda: ["Búsqueda no informada", "3.4"],
   informada: ["Búsqueda informada", "3.5"],
