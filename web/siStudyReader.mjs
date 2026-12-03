@@ -7,6 +7,7 @@ let currentGuide;
 let currentGuideBase;
 let aimaFile;
 let pdfTask;
+let pageKey;
 let reader;
 
 export function configureStudyReader(save, base) {
@@ -17,7 +18,7 @@ export function configureStudyReader(save, base) {
 export async function unlockStudyGuide(base, password, refresh = false) {
   if (guideURL && currentGuideBase === base && !refresh) return;
   const url = new URL("guia-si.enc.json", base).href;
-  const cacheKey = "guia-si-cifrada:" + url;
+  const cacheKey = "guia-si-con-paginas:" + url;
   let encrypted;
   if (!refresh) encrypted = await storage(cacheKey).catch(() => undefined);
   if (!encrypted) {
@@ -25,10 +26,13 @@ export async function unlockStudyGuide(base, password, refresh = false) {
     if (!response.ok) throw Error("La guía privada no está disponible en este catálogo.");
     encrypted = await response.json();
   }
-  const {html} = await decryptPrivate(encrypted, password);
+  const {html, aimaKey} = await decryptPrivate(encrypted, password);
   if (typeof html !== "string" || !html.startsWith("<!DOCTYPE html>") && !html.startsWith("<!doctype html>")) {
     throw Error("El archivo de la guía no tiene el formato esperado.");
   }
+  const importedKey = aimaKey && await crypto.subtle.importKey("raw",
+    Uint8Array.from(atob(aimaKey), c => c.charCodeAt(0)), "AES-GCM", false, ["decrypt"]);
+  pageKey = importedKey;
   if (guideURL) URL.revokeObjectURL(guideURL);
   guideURL = URL.createObjectURL(new Blob([html], {type: "text/html;charset=utf-8"}));
   currentGuideBase = base;
@@ -81,10 +85,14 @@ export async function openStudyGuide(topic = "inicio") {
     frame.src = guideURL + "#" + topic;
     body.replaceChildren(frame);
   }
+  await withStudyAccess(element, body, status, showGuide, "Abrir guía");
+}
+
+async function withStudyAccess(element, body, status, show, action) {
   await currentGuide;
   if (!element.open) return;
   if (guideURL && currentGuideBase === guideBase()) {
-    showGuide();
+    await show();
     return;
   }
   const form = document.createElement("form");
@@ -96,7 +104,7 @@ export async function openStudyGuide(topic = "inicio") {
   input.required = true;
   label.append(input);
   const submit = document.createElement("button");
-  submit.textContent = "Abrir guía";
+  submit.textContent = action;
   form.append(label, submit);
   body.append(form);
   status.textContent = "";
@@ -108,7 +116,8 @@ export async function openStudyGuide(topic = "inicio") {
     try {
       await unlockStudyGuide(guideBase(), input.value);
       input.value = "";
-      showGuide();
+      form.remove();
+      await show();
     } catch (error) {
       status.textContent = error.message || "No se pudo abrir la guía.";
       submit.disabled = false;
@@ -220,5 +229,30 @@ export async function openAimaPage({section, page}) {
   aimaFile ||= await storage("aima-pdf").catch(() => undefined);
   if (!element.open) return;
   if (aimaFile) await render();
-  else status.textContent = "Elige el PDF local para abrir esta página.";
+  else {
+    await withStudyAccess(element, body, status, async () => {
+      if (!element.open || aimaFile) return;
+      status.textContent = "Cargando la página del catálogo…";
+      try {
+        if (!pageKey) throw Error("Este catálogo no incluye páginas de AIMA.");
+        const url = new URL("aima/" + page + ".enc", currentGuideBase);
+        const response = await fetch(url, {signal: AbortSignal.timeout(30000)});
+        if (!response.ok) throw Error("No se pudo descargar la página.");
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const plain = await crypto.subtle.decrypt({
+          name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: new TextEncoder().encode(String(page)),
+        }, pageKey, bytes.subarray(12));
+        if (!element.open || aimaFile) return;
+        const image = document.createElement("img");
+        const src = URL.createObjectURL(new Blob([plain], {type: "image/webp"}));
+        element.addEventListener("close", () => URL.revokeObjectURL(src), {once: true});
+        image.src = src;
+        image.alt = "AIMA Global, sección " + section + ", página " + page;
+        body.replaceChildren(status, image);
+        status.textContent = "AIMA Global · página " + page;
+      } catch {
+        if (element.open && !aimaFile) status.textContent = "No se pudo abrir la página compartida. Comprueba la conexión o elige tu PDF.";
+      }
+    }, "Abrir página");
+  }
 }
