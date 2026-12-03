@@ -32,8 +32,19 @@ def build_web(output, local=False):
     if not local and (output / "fotos-locales").exists():
         raise SystemExit("Selecciona otra carpeta para la web pública. Esta contiene fotos locales.")
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("index.html", "estilo.css", "app.mjs", "bancos.mjs", "quiz.mjs", "offline.js", "portada.png", "icono.png"):
+    for name in ("index.html", "estilo.css", "app.mjs", "bancos.mjs", "quiz.mjs", "offline.js",
+                 "siStudyResources.mjs", "siStudyReader.mjs", "portada.png", "icono.png"):
         shutil.copyfile(ROOT / "web" / name, output / name)
+    pdf_source = ROOT / "node_modules" / "pdfjs-dist"
+    if not pdf_source.is_dir():
+        raise SystemExit("Ejecuta npm ci --omit=optional para instalar el lector PDF.")
+    pdf_output = output / "pdfjs"
+    pdf_output.mkdir(exist_ok=True)
+    for name in ("pdf.min.mjs", "pdf.worker.min.mjs", "pdf.renderer.min.mjs"):
+        shutil.copyfile(pdf_source / "legacy" / "build" / name, pdf_output / name)
+    shutil.copyfile(pdf_source / "LICENSE", pdf_output / "LICENSE")
+    for folder in ("cmaps", "iccs", "standard_fonts", "wasm"):
+        shutil.copytree(pdf_source / folder, pdf_output / folder, dirs_exist_ok=True)
     shutil.copytree(ROOT / "web" / "fotos", output / "fotos", dirs_exist_ok=True)
     address = html.escape(os.environ.get("TESTAUTOESCUELA_CATALOGO", "").strip(), quote=True)
     if address:
