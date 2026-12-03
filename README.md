@@ -118,13 +118,14 @@ importes quedan disponibles por separado.
 Para una vista privada con todos tus bancos, incluidos los de 2.º:
 
 ```sh
+npm ci --omit=optional --ignore-scripts
 python scripts/preparar_web.py "C:\Users\tu_usuario\AppData\Local\TestAutoescuela\web-local" --local
 python -m http.server 8765 --bind 127.0.0.1 --directory "C:\Users\tu_usuario\AppData\Local\TestAutoescuela\web-local"
 ```
 
 Abre [el simulador local](http://127.0.0.1:8765/). Para preparar los archivos de
 GitHub Pages solo con los bancos versionados, usa
-`python scripts/preparar_web.py dist/web`. Esa compilación no incluye
+`npm ci --omit=optional --ignore-scripts` y luego `python scripts/preparar_web.py dist/web`. Esa compilación no incluye
 `preguntas/2.º/` ni las fotos locales. La web estática guarda sus propios fallos
 y ajustes en el navegador. Después de la primera carga, se puede abrir sin
 conexión desde el mismo navegador. Una vez publicada, **Compartir app** envía o
