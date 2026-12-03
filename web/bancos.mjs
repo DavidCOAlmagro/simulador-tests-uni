@@ -210,7 +210,15 @@ export async function readCatalog(data) {
     if (parsed.warnings.length || !parsed.questions.length) {
       throw Error(parsed.warnings[0] || name + ": no contiene preguntas.");
     }
+    // Las traducciones pueden conservar la clave usada para guardar fallos.
+    const originalKeys = entry.originalKeys;
+    if (originalKeys !== undefined && (!originalKeys || typeof originalKeys !== "object" ||
+        Array.isArray(originalKeys) || Object.entries(originalKeys).some(([key, value]) =>
+          !/^[0-9a-f]{16}$/.test(key) || typeof value !== "string" || !/^[0-9a-f]{16}$/.test(value)))) {
+      throw Error(name + ": claves de traducción no válidas.");
+    }
     for (const question of parsed.questions) {
+      if (originalKeys && Object.hasOwn(originalKeys, question.key)) question.key = originalKeys[question.key];
       question.images = Object.create(null);
       question.file = name;
       for (const relative of readImages(question.text + "\n" + question.explanation)) {

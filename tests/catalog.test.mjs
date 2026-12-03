@@ -85,3 +85,16 @@ test("decryptPrivate abre un archivo cifrado con scripts/cifrar_privado.py", asy
   assert.equal(loaded.questions.length, 1);
   await assert.rejects(decryptPrivate(blob, "otra"), /Contraseña incorrecta/);
 });
+
+test("un banco traducido conserva el identificador de los fallos anteriores", async () => {
+  const data = catalog("3.º/SI/example.txt");
+  const [before] = await readCatalog(data);
+  data.banks[0].text = bank.replace("¿Cuánto es", "What is");
+  const [translated] = await readCatalog(data);
+  const oldKey = before.questions[0].key;
+  const newKey = translated.questions[0].key;
+  assert.notEqual(newKey, oldKey);
+  data.banks[0].originalKeys = {[newKey]: oldKey};
+  const [updated] = await readCatalog(data);
+  assert.equal(updated.questions[0].key, oldKey);
+});
