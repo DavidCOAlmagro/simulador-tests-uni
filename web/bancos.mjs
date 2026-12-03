@@ -156,6 +156,28 @@ function safePath(value, suffix) {
     part && !part.startsWith(".") && !/[ .]$/.test(part) && !/[<>:"\\|?*\x00-\x1f]/.test(part));
 }
 
+function fromBase64(text) {
+  return Uint8Array.from(atob(text), char => char.charCodeAt(0));
+}
+
+// Descifra un archivo privado (PBKDF2-SHA256 + AES-256-GCM) y devuelve el catálogo que contiene
+export async function decryptPrivate(blob, password) {
+  if (blob?.version !== 1 || blob.kdf !== "PBKDF2-SHA256" || !Number.isInteger(blob.iterations) ||
+      blob.iterations < 1 || blob.iterations > 5_000_000 ||
+      ![blob.salt, blob.iv, blob.data].every(item => typeof item === "string")) {
+    throw Error("El archivo privado no tiene un formato válido.");
+  }
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey(
+    {name: "PBKDF2", hash: "SHA-256", salt: fromBase64(blob.salt), iterations: blob.iterations},
+    material, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+  let plain;
+  try {
+    plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: fromBase64(blob.iv)}, key, fromBase64(blob.data));
+  } catch { throw Error("Contraseña incorrecta."); }
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
 export async function readCatalog(data) {
   if (data?.version !== 1 || !Array.isArray(data.banks) || !data.banks.length ||
       !data.images || typeof data.images !== "object" || Array.isArray(data.images)) {

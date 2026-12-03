@@ -1,4 +1,4 @@
-import {convertAikenToCanonical, decodeFile, imageLine, looksLikeAiken, parseBank, readCatalog, readImages} from "./bancos.mjs";
+import {convertAikenToCanonical, decodeFile, decryptPrivate, imageLine, looksLikeAiken, parseBank, readCatalog, readImages} from "./bancos.mjs";
 import {newSession, reaction, remapLetters, sampleByTopic, score, shuffle, status} from "./quiz.mjs";
 
 const main = document.querySelector("main");
@@ -920,6 +920,13 @@ function updates(focus = true) {
           <button class="primary" type="submit" id="catalog-button">Buscar actualizaciones</button>
         </form>
         <div id="catalog-status" class="callout" role="status"></div>
+        <h2>Bancos privados</h2>
+        <p class="muted">Bancos cifrados del catálogo. Se descifran aquí, con la contraseña, y se guardan solo en este dispositivo.</p>
+        <form class="stack" id="private-form">
+          <label class="field">Contraseña<input id="private-password" type="password" autocomplete="off" required></label>
+          <button type="submit" id="private-button">Desbloquear</button>
+        </form>
+        <div id="private-status" class="callout" role="status"></div>
       </section>
       <div class="stack">
         <section class="panel stack"><h2>Añadir preguntas</h2>
@@ -1014,6 +1021,7 @@ b) Incorrecta. 3 entre 2 es 1 y sobra 1, así que es impar. Por eso no hay que m
     } catch { status.textContent = "No se pudo copiar. Selecciona el texto y copia con Ctrl+C."; }
   });
   main.querySelector("#catalog-form").addEventListener("submit", refreshCatalog);
+  main.querySelector("#private-form").addEventListener("submit", unlockPrivate);
   const bankForm = main.querySelector("#bank-form");
   bankForm.addEventListener("submit", importBank);
   bankForm.querySelector("#bank-file").addEventListener("change", () => bankForm.requestSubmit());
@@ -1098,6 +1106,40 @@ async function refreshCatalog(event) {
     field.disabled = false;
     if (screen === "home") home(false);
   }
+}
+
+async function unlockPrivate(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const message = form.parentElement.querySelector("#private-status");
+  const button = form.querySelector("button");
+  const field = form.querySelector("input");
+  button.disabled = true;
+  message.className = "callout";
+  message.textContent = "Descifrando…";
+  try {
+    const base = checkedURL(main.querySelector("#catalog-url").value);
+    let response;
+    try { response = await fetch(new URL("privado.enc.json", base).href, {signal: AbortSignal.timeout(15000), cache: "no-cache"}); }
+    catch { throw Error("No se pudo conectar. Comprueba la red."); }
+    if (response.status === 404) throw Error("Este catálogo no tiene bancos privados.");
+    if (!response.ok) throw Error("El servidor ha respondido con el código " + response.status + ".");
+    const blob = await response.json().catch(() => { throw Error("El archivo privado no es válido."); });
+    const banks = await readCatalog(await decryptPrivate(blob, field.value));
+    const mine = banks.map(bank => ({...bank, id: "local:" + bank.course + "/" + bank.subject + "/" + bank.name, private: true}));
+    const ids = new Set(mine.map(bank => bank.id));
+    const next = [...imported.filter(bank => !ids.has(bank.id)), ...mine];
+    await saved("importados", next);
+    imported = next;
+    for (const id of ids) selected.add(id);
+    saveHome();
+    field.value = "";
+    message.className = "callout ok";
+    message.textContent = mine.length + " bancos privados guardados en este dispositivo. Disponibles al volver al inicio.";
+  } catch (error) {
+    message.className = "callout error";
+    message.textContent = error.message;
+  } finally { button.disabled = false; }
 }
 
 async function importBank(event) {

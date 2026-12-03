@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {convertAikenToCanonical, looksLikeAiken, parseBank, readCatalog} from "../web/bancos.mjs";
+import {convertAikenToCanonical, decryptPrivate, looksLikeAiken, parseBank, readCatalog} from "../web/bancos.mjs";
 
 const bank = "P: ¿Cuánto es 2 + 2?\na) 3\nb) 4\nR: b\n";
 
@@ -75,4 +75,13 @@ test("convertAikenToCanonical convierte Aiken, numeradas con rollback, temas y p
   assert.deepEqual(parsed.questions[2].correct, [0, 2]);
   assert.deepEqual(parsed.questions[3].options, ["Uno", "Dos"]);
   assert.deepEqual(parsed.questions[3].correct, [1]);
+});
+
+test("decryptPrivate abre un archivo cifrado con scripts/cifrar_privado.py", async () => {
+  const blob = {"version": 1, "kdf": "PBKDF2-SHA256", "iterations": 1000, "salt": "OzTDYDf+E9i4V3bAGnHqRw==", "iv": "+SiFaWqx4KoKtdlv", "data": "IebTcxZ4fOFUXHyR9uC20ejE6SenqIiMeSLWHB/9YTkCiRLxgUDsf4Mc02VFJuBFBogUN6fpaqovDLP73r/5usa4mxK0lpdRC+sT0pDISoz+1nSDomyqAV8mXSaelEueWogugd380eGS42bMlkSvPiHy0xZZHd8HWddoW1+nvihclH+Dme6qWYoZ2w=="};
+  const data = await decryptPrivate(blob, "clave123");
+  const [loaded] = await readCatalog(data);
+  assert.equal(loaded.subject, "Secreta");
+  assert.equal(loaded.questions.length, 1);
+  await assert.rejects(decryptPrivate(blob, "otra"), /Contraseña incorrecta/);
 });
