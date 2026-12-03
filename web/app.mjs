@@ -332,7 +332,6 @@ function pool(onlyFailures = mode === "repaso") {
 }
 
 function updateHome() {
-  main.querySelector("#si-notes").hidden = subject !== siSubject;
   const bankList = main.querySelector("#bank-list");
   bankList.replaceChildren();
   const banks = currentBanks();
@@ -434,7 +433,8 @@ function home(focus = true) {
   if (!modeNames[mode]) mode = "practica";
   show("home", `
     <section class="hero"><div><h1>Prepara tu test</h1>
-      <p class="muted">Elige el curso y la asignatura y empieza a practicar.</p></div>
+      <p class="muted">Elige el curso y la asignatura y empieza a practicar.</p>
+      <p id="si-notes"></p></div>
       <img class="cover" src="portada.png" alt="" width="185" height="138"></section>
     <div class="filter">
       <label class="field">Curso<select id="course"></select></label>
@@ -443,7 +443,6 @@ function home(focus = true) {
         <button class="updates" type="button">Actualizar preguntas</button>
         <button class="add-bank" type="button">Añadir test</button>
       </div></div>
-    <p id="si-notes" class="question-tools" hidden></p>
     <div class="columns">
       <section class="home-setup stack">
         <h2>Modo</h2><div class="modes" role="group" aria-label="Modo de estudio">
@@ -650,6 +649,48 @@ function rich(text, images = {}, classes = "") {
   return wrapper;
 }
 
+function correctionExplanation(explanation, images) {
+  const content = node("div", "", "correction-explanation");
+  const summary = [];
+  const choices = [];
+  const sources = [];
+  let fenced = false;
+  for (const line of explanation.split("\n")) {
+    const option = !fenced && line.match(/^([a-z])\)\s+((?:Correcta|Incorrecta)\b.*)$/i);
+    if (!fenced && /^(?:Fuente|Verificación)\s*:/i.test(line)) {
+      sources.push(line);
+    } else if (option) {
+      choices.push({letter: option[1], lines: [option[2]]});
+    } else if (sources.length) {
+      sources.push(line);
+    } else if (choices.length) {
+      choices.at(-1).lines.push(line);
+    } else {
+      summary.push(line);
+    }
+    if (line.trim().startsWith("```")) fenced = !fenced;
+  }
+  const summaryText = summary.join("\n").trim();
+  if (summaryText) {
+    const explanationBlock = node("section", "", "correction-summary");
+    explanationBlock.append(node("h3", "Explicación"), rich(summaryText, images));
+    content.append(explanationBlock);
+  }
+  if (choices.length) {
+    const reasons = node("section", "", "correction-options");
+    const list = node("ul");
+    for (const {letter, lines} of choices) {
+      const option = node("li");
+      option.append(node("strong", letter.toUpperCase()), rich(lines.join("\n").trim(), images));
+      list.append(option);
+    }
+    reasons.append(node("h3", "Justificación por opción"), list);
+    content.append(reasons);
+  }
+  if (sources.length) content.append(rich(sources.join("\n").trim(), images, "correction-source"));
+  return content;
+}
+
 function questions() { return review || session.items; }
 function index() { return review ? reviewIndex : session.index; }
 function current() { return questions()[index()]; }
@@ -722,8 +763,8 @@ function question(focus = true) {
           <p class="muted" id="topic-label"></p>
         </div>
         <div id="prompt"></div>
-        <fieldset><legend id="hint"></legend><div class="stack" id="answers"></div></fieldset>
-        <div id="correction" hidden></div>
+        <fieldset><legend id="hint"></legend><div class="answer-list" id="answers"></div></fieldset>
+        <section id="correction" aria-labelledby="correction-status" hidden></section>
       </section>
       <aside class="stack">
         <details id="question-list">
@@ -742,9 +783,13 @@ function question(focus = true) {
   main.querySelector("#topic-label").textContent = [item.q.topic, reviewLabel(item.q)].filter(Boolean).join(" · ");
   main.querySelector("#progress").max = questions().length;
   main.querySelector("#progress").value = 0;
-  main.querySelector("#prompt").append(rich(item.q.text, item.q.images, "question-text"));
-  main.querySelector("#hint").textContent = multiple ? "Marca todas las opciones correctas." : "Elige una respuesta.";
+  const prompt = rich(item.q.text, item.q.images, "question-text");
+  prompt.classList.toggle("question-text-long", item.q.text.length > 150 || item.q.text.includes("\n"));
+  main.querySelector("#prompt").append(prompt);
+  main.querySelector("#hint").textContent = corrected ? "Opciones" : multiple ? "Marca todas las opciones correctas." : "Elige una respuesta.";
   const answers = main.querySelector("#answers");
+  answers.classList.toggle("answer-list-compact", item.q.options.length > 2 &&
+    item.q.options.every(option => option.length <= 52 && !option.includes("\n")));
   for (const [position, original] of item.order.entries()) {
     const label = node("label", "", "choice");
     const input = node("input");
@@ -772,9 +817,14 @@ function question(focus = true) {
     const state = status(item);
     const correction = main.querySelector("#correction");
     correction.hidden = false;
-    correction.className = "callout " + (state === "ok" ? "ok" : state === "ko" ? "error" : "");
-    correction.append(node("h2", {ok: "Correcta", ko: "Incorrecta", blank: "En blanco"}[state]));
-    if (item.q.explanation) correction.append(rich(remapLetters(item.q.explanation, item.order), item.q.images));
+    correction.className = "callout correction";
+    correction.dataset.state = state;
+    const heading = node("h2", {ok: "Respuesta correcta", ko: "Respuesta incorrecta", blank: "Respuesta en blanco"}[state]);
+    heading.id = "correction-status";
+    correction.append(heading);
+    if (item.q.explanation) {
+      correction.append(correctionExplanation(remapLetters(item.q.explanation, item.order), item.q.images));
+    }
     if (session.subject === siSubject && state !== "ok") {
       correction.append(siStudyResources(item.q));
     }
