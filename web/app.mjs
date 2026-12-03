@@ -13,6 +13,53 @@ const gradeFormat = new Intl.NumberFormat("es", {maximumFractionDigits: 2});
 const sizeLimit = 30 * 1024 * 1024;
 const defaultCatalog = new URL("catalogo.json", location.href).href;
 const configuredCatalog = document.querySelector('meta[name="catalog-url"]').content;
+const siSubject = "Sistemas Inteligentes";
+const siNotes = "https://claude.ai/artifact/7j8dQxKEwcoirNzkz5nRTN";
+const aimaContents = "https://aima.cs.berkeley.edu/~russell/aima/global-Contents.pdf";
+// Páginas impresas de AIMA, 4.ª edición global y páginas del índice oficial.
+const siReferences = new Map([
+  ["Agentes inteligentes", ["2", 54, 1]],
+  ["Búsqueda no informada", ["3.4", 94, 1]],
+  ["Búsqueda informada", ["3.5", 102, 1]],
+  ["Búsqueda con adversario", ["6", 192, 2]],
+  ["Satisfacción de restricciones (PSR)", ["5", 164, 1]],
+  ["Búsqueda local y algoritmos genéticos", ["4.1", 128, 1]],
+  ["Planificación clásica y PDDL", ["11.1", 362, 3]],
+  ["Práctica Loopover", []],
+  ["Interpretar experimentos (proyecto)", []],
+  ["Aprendizaje por refuerzo", ["23", 840, 5]],
+  ["Cap. 16 · MDP (decisiones secuenciales)", ["16.1", 552, 4]],
+  ["Cap. 23 · Aprendizaje por refuerzo", ["23", 840, 5]],
+  ["Laboratorio · lo que cae (Loopover)", []],
+  ["Trabajo · PDDL por objetivos", ["11.1", 362, 3]],
+  ["Problemas · cerradura, minimax y genético", []],
+  ["Exámenes antiguos", []],
+]);
+const siTopicAliases = new Map([
+  ["Agents and learning", "Agentes inteligentes"], ["Uninformed search", "Búsqueda no informada"],
+  ["Constraint satisfaction", "Satisfacción de restricciones (PSR)"], ["Games", "Búsqueda con adversario"],
+  ["Reinforcement learning", "Aprendizaje por refuerzo"], ["Classical planning", "Planificación clásica y PDDL"],
+  ["Individual project", "Interpretar experimentos (proyecto)"], ["Genetic algorithms", "Búsqueda local y algoritmos genéticos"],
+  ["Loopover · espacio de estados", "Práctica Loopover"], ["Loopover laboratory", "Práctica Loopover"],
+  ["Examen antiguo 2019", "Exámenes antiguos"],
+  ["Problem formulation", "Problemas · cerradura, minimax y genético"],
+  ["Problem solving", "Problemas · cerradura, minimax y genético"],
+]);
+const siBankSections = new Map([
+  ["si_lab_loopover_heuristicas.txt", "Laboratorio · lo que cae (Loopover)"],
+  ["si_problemas_espacio_estados.txt", "Problemas · cerradura, minimax y genético"],
+  ["si_problemas_geneticos.txt", "Búsqueda local y algoritmos genéticos"],
+  ["si_problemas_minimax.txt", "Búsqueda con adversario"],
+  ["si_trabajo_pddl_objetivos.txt", "Trabajo · PDDL por objetivos"],
+]);
+const aimaSections = {
+  "3.2": [84, 1], "3.5": [102, 1], "3.6": [115, 1], "4.1.4": [133, 1], "6.2": [194, 2],
+  "16.1": [552, 4], "16.1.1": [554, 4], "16.1.2": [557, 4],
+  "16.1.3": [559, 4], "16.1.4": [560, 4], "16.2": [562, 4], "16.2.1": [562, 4], "16.2.2": [566, 4],
+  "16.2.3": [568, 4], "16.2.4": [568, 4], "16.3": [571, 4], "16.4": [578, 4], "23.1": [840, 5],
+  "23.2": [842, 5], "23.2.1": [843, 5], "23.2.2": [844, 5], "23.2.3": [844, 5], "23.3": [848, 5],
+  "23.3.1": [848, 5], "23.3.3": [852, 5],
+};
 
 let preferences = readLocal("ajustes", {});
 let failures = readLocal("fallos", {});
@@ -39,6 +86,7 @@ let reviewIndex = 0;
 let timer;
 let gridOpen;
 let updating = false;
+let aimaPdfURL;
 
 function readLocal(name, fallback) {
   try { return JSON.parse(localStorage.getItem("testautoescuela:" + name)) || fallback; }
@@ -86,6 +134,81 @@ function button(label, action, classes = "") {
   element.type = "button";
   element.addEventListener("click", action);
   return element;
+}
+
+function externalLink(label, url) {
+  const link = node("a", label);
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function siStudyResources(question) {
+  const topic = (question.topic || "").replace(/^Tema \d+ - /, "");
+  const source = (question.explanation || "").match(/^Fuente:.*?\bAIMA[^§\n]*§+\s*(\d+\.\d+(?:\.\d+)?)/mi)?.[1];
+  const aimaChapter = source?.split(".")[0];
+  let section = siTopicAliases.get(topic) || topic;
+  if (topic.startsWith("Algoritmos genéticos")) section = "Búsqueda local y algoritmos genéticos";
+  if (/^Loopover · Manhattan$/i.test(topic)) section = "Laboratorio · lo que cae (Loopover)";
+  if (!siReferences.has(section)) {
+    section = siBankSections.get(question.file);
+    if (aimaChapter === "16") section ||= "Cap. 16 · MDP (decisiones secuenciales)";
+    if (aimaChapter === "23") section ||= "Cap. 23 · Aprendizaje por refuerzo";
+    if (source === "3.5" || source === "3.6") section ||= "Búsqueda informada";
+  }
+  let reading = source;
+  if (!reading && /manhattan/i.test(topic)) reading = "3.6";
+  if (section === "Problemas · cerradura, minimax y genético" || topic === "Theory") {
+    if (/minimax|alpha[– -]?beta|alfa[– -]?beta|α[– -]?β/i.test(question.text)) {
+      section = "Búsqueda con adversario";
+      reading ||= "6.2";
+    } else if (/cerradura|combination lock|\b[46] ruedas\b/i.test(question.text)) {
+      section = "Búsqueda no informada";
+      reading ||= "3.2";
+    } else if (/gen[eé]tic|cromosom|chromosom|\broulette\b|\bruleta\b/i.test(question.text)) {
+      section = "Búsqueda local y algoritmos genéticos";
+      reading ||= "4.1.4";
+    }
+  }
+  const citedSection = aimaSections[reading];
+  const [chapter, page, contentsPage] = citedSection ? [reading, ...citedSection] : siReferences.get(section) || [];
+  const resources = node("div", "", "stack");
+  const notes = node("p");
+  notes.append(externalLink("Abrir apuntes de Sistemas Inteligentes", siNotes));
+  if (siReferences.has(section)) notes.append(document.createTextNode(" · Busca «" + section + "» en el menú."));
+  if (/manhattan/i.test(topic)) {
+    notes.append(document.createTextNode(" La fórmula de Loopover se explica en el apartado del laboratorio."));
+  }
+  resources.append(notes);
+  if (page) {
+    const [number, subsection] = chapter.split(".");
+    const book = node("p", "AIMA (4.ª ed. global en inglés), cap. " + number +
+      (subsection ? ", § " + chapter : "") + ", p. " + page + " · ");
+    book.append(externalLink("Índice oficial", aimaContents + "#page=" + contentsPage));
+    const pdf = node("input");
+    pdf.type = "file";
+    pdf.accept = ".pdf,application/pdf";
+    pdf.hidden = true;
+    const open = externalLink("Abrir PDF local en la página " + (page + 1) + " del visor", "");
+    const updatePDFLink = () => {
+      open.hidden = !aimaPdfURL;
+      if (aimaPdfURL) open.href = aimaPdfURL + "#page=" + (page + 1);
+    };
+    pdf.addEventListener("change", () => {
+      const file = pdf.files[0];
+      if (!file) return;
+      if (aimaPdfURL) URL.revokeObjectURL(aimaPdfURL);
+      aimaPdfURL = URL.createObjectURL(file);
+      updatePDFLink();
+      open.focus();
+    });
+    updatePDFLink();
+    const local = node("div", "", "actions");
+    local.append(button("Elegir PDF de AIMA Global, 4.ª ed.", () => pdf.click(), "small-btn"), pdf, open);
+    resources.append(book, local);
+  }
+  return resources;
 }
 
 function focusTitle() {
@@ -209,6 +332,7 @@ function pool(onlyFailures = mode === "repaso") {
 }
 
 function updateHome() {
+  main.querySelector("#si-notes").hidden = subject !== siSubject;
   const bankList = main.querySelector("#bank-list");
   bankList.replaceChildren();
   const banks = currentBanks();
@@ -319,6 +443,7 @@ function home(focus = true) {
         <button class="updates" type="button">Actualizar preguntas</button>
         <button class="add-bank" type="button">Añadir test</button>
       </div></div>
+    <p id="si-notes" class="question-tools" hidden></p>
     <div class="columns">
       <section class="home-setup stack">
         <h2>Modo</h2><div class="modes" role="group" aria-label="Modo de estudio">
@@ -368,6 +493,7 @@ function home(focus = true) {
     <button type="button" class="question-tools" id="share" hidden>Compartir app</button>
     <p id="home-status" class="muted question-tools" role="status"></p>`);
   main.querySelector("#home-status").textContent = homeStatus;
+  main.querySelector("#si-notes").append(externalLink("Apuntes de Sistemas Inteligentes", siNotes));
   const courseControl = main.querySelector("#course");
   setSelect(courseControl, courseNames.length ? courseNames : [noCourse], course);
   const subjectControl = main.querySelector("#subject");
@@ -649,6 +775,9 @@ function question(focus = true) {
     correction.className = "callout " + (state === "ok" ? "ok" : state === "ko" ? "error" : "");
     correction.append(node("h2", {ok: "Correcta", ko: "Incorrecta", blank: "En blanco"}[state]));
     if (item.q.explanation) correction.append(rich(remapLetters(item.q.explanation, item.order), item.q.images));
+    if (session.subject === siSubject && state !== "ok") {
+      correction.append(siStudyResources(item.q));
+    }
   }
 
   const details = main.querySelector("#question-list");
