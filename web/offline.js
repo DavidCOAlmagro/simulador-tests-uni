@@ -1,4 +1,4 @@
-const cacheName = "testautoescuela-web-v11";
+const cacheName = "testautoescuela-web-v12";
 const assets = [
   "./", "./index.html", "./estilo.css", "./app.mjs", "./bancos.mjs", "./quiz.mjs",
   "./siStudyResources.mjs", "./siStudyReader.mjs",
