@@ -1,5 +1,8 @@
 import {guideTopics, sections, studyResourcesFor} from "./siStudyResources.mjs";
-import {chooseAimaPdf, configureStudyReader, openAimaPage, openStudyGuide, prepareStudyGuide} from "./siStudyReader.mjs";
+import {
+  artifactURL, chooseAimaPdf, configureStudyReader, downloadAimaPdf,
+  mountStudyGuide, openAimaPage, openStudyGuide, prepareStudyGuide,
+} from "./siStudyReader.mjs";
 import {convertAikenToCanonical, decodeFile, decryptPrivate, imageLine, looksLikeAiken, parseBank, readCatalog, readImages} from "./bancos.mjs";
 import {newSession, reaction, remapLetters, sampleByTopic, score, shuffle, status} from "./quiz.mjs";
 
@@ -121,6 +124,107 @@ function siStudyResources(question) {
   }
   return resources;
 }
+
+const chapterNames = {
+  "2": "Agentes inteligentes",
+  "3": "Búsqueda",
+  "4": "Búsqueda local y genéticos",
+  "5": "Satisfacción de restricciones",
+  "6": "Juegos y adversarios",
+  "11": "Planificación y PDDL",
+  "16": "Decisiones secuenciales (MDP)",
+  "23": "Aprendizaje por refuerzo",
+};
+
+function bookPages() {
+  const titles = new Map();
+  for (const [, [title, section]] of Object.entries(guideTopics)) {
+    if (Object.hasOwn(sections, section) && !titles.has(section)) titles.set(section, title);
+  }
+  return Object.entries(sections)
+    .map(([section, page]) => ({section, page, title: titles.get(section) || "AIMA § " + section}))
+    .sort((a, b) => a.page - b.page);
+}
+
+function chapterFor(section) {
+  return chapterNames[section.split(".")[0]] || "Otros apartados";
+}
+
+function guideTopicsList() {
+  return Object.entries(guideTopics).map(([topic, [title, section]]) => ({topic, title, section}));
+}
+
+function artifactLink(label = "Artifact original") {
+  const link = externalLink(label, artifactURL());
+  link.className = "small-btn";
+  return link;
+}
+
+function openBookPage(entry) {
+  openAimaPage(entry);
+}
+
+function studyZone() {
+  const zone = node("section", "", "study-zone");
+  zone.setAttribute("aria-labelledby", "study-heading");
+  const head = node("div", "", "study-head");
+  const copy = node("div");
+  copy.append(node("h2", "Apuntes de Sistemas Inteligentes"));
+  copy.lastChild.id = "study-heading";
+  copy.append(node("p", "La guía interactiva y el libro, a un toque. También dentro de cada corrección.", "muted"));
+  const all = node("a", "Ver todos los apuntes", "small-btn");
+  all.href = "?apuntes=1";
+  all.dataset.screen = "resources";
+  head.append(copy, all);
+  zone.append(head);
+
+  const cards = node("div", "", "study-cards");
+  const guideCard = node("article", "", "study-card study-card-primary");
+  const guideTop = node("div", "", "study-card-top");
+  guideTop.append(node("span", "Guía interactiva", "study-kicker"), node("span", "12 temas", "study-badge"));
+  guideCard.append(guideTop);
+  guideCard.append(node("h3", "Estudia con simuladores, no solo con tests"));
+  guideCard.append(node("p", "Agentes, búsqueda, PSR, minimax, PDDL, MDP, refuerzo y Loopover explicados paso a paso, con ejemplos que puedes tocar.", "muted"));
+  const guideActions = node("div", "", "actions");
+  guideActions.append(button("Abrir guía", () => openStudyGuide("inicio"), "primary"));
+  guideActions.append(artifactLink());
+  guideCard.append(guideActions);
+
+  const bookCard = node("article", "", "study-card");
+  const bookTop = node("div", "", "study-card-top");
+  bookTop.append(node("span", "Libro AIMA · 4.ª ed.", "study-kicker"), node("span", bookPages().length + " páginas", "study-badge"));
+  bookCard.append(bookTop);
+  bookCard.append(node("h3", "La página exacta de cada pregunta"));
+  bookCard.append(node("p", "Abre la página citada sin buscar en el PDF. Si prefieres el libro entero, descárgalo con la misma contraseña.", "muted"));
+  const bookActions = node("div", "", "actions");
+  bookActions.append(button("Abrir p. " + sections["6.2.1"] + " · minimax", () => openBookPage({section: "6.2.1", page: sections["6.2.1"]})));
+  const bookLink = node("a", "Todas las páginas", "small-btn");
+  bookLink.href = "?apuntes=1&libro=1";
+  bookLink.dataset.screen = "resources";
+  bookActions.append(bookLink);
+  bookActions.append(button("Descargar PDF", () => downloadAimaPdf(notice), "small-btn"));
+  bookCard.append(bookActions);
+
+  cards.append(guideCard, bookCard);
+  zone.append(cards);
+
+  const topics = node("div", "", "study-topics");
+  topics.append(node("span", "Ir directo a", "study-topics-label"));
+  for (const item of guideTopicsList().slice(0, 9)) {
+    topics.append(button(item.title, () => openStudyGuide(item.topic), "study-chip"));
+  }
+  zone.append(topics);
+  return zone;
+}
+
+function renderStudyZone() {
+  const zone = main.querySelector("#study-zone");
+  if (!zone) return;
+  zone.replaceChildren();
+  if (subject === siSubject) zone.append(studyZone());
+}
+
+
 
 function focusTitle() {
   const target = main.querySelector("h1");
@@ -344,9 +448,9 @@ function home(focus = true) {
   if (!modeNames[mode]) mode = "practica";
   show("home", `
     <section class="hero"><div><h1>Prepara tu test</h1>
-      <p class="muted">Elige el curso y la asignatura y empieza a practicar.</p>
-      <p id="si-notes"></p></div>
+      <p class="muted">Elige el curso y la asignatura, repasa los apuntes y empieza a practicar.</p></div>
       <img class="cover" src="portada.png" alt="" width="185" height="138"></section>
+    <div id="study-zone"></div>
     <div class="filter">
       <label class="field">Curso<select id="course"></select></label>
       <label class="field">Asignatura<select id="subject"></select></label>
@@ -402,15 +506,9 @@ function home(focus = true) {
     </div>
     <button type="button" class="question-tools" id="share" hidden>Compartir app</button>
     <p id="home-status" class="muted question-tools" role="status"></p>`);
+  setNav("home");
   main.querySelector("#home-status").textContent = homeStatus;
-  const studyStatus = node("span");
-  studyStatus.setAttribute("role", "status");
-  main.querySelector("#si-notes").append(
-    studyLink("Apuntes de Sistemas Inteligentes", "guia", "inicio", () => openStudyGuide()),
-    studyLink("AIMA · Decisiones secuenciales", "aima", "16.1", () => openAimaPage({section: "16.1", page: sections["16.1"]})),
-    studyLink("AIMA · Aprendizaje por refuerzo", "aima", "23.1", () => openAimaPage({section: "23.1", page: sections["23.1"]})),
-    button("Elegir PDF de AIMA Global, 4.ª ed.", () => chooseAimaPdf(studyStatus), "small-btn"),
-    studyStatus);
+  renderStudyZone();
   const courseControl = main.querySelector("#course");
   setSelect(courseControl, courseNames.length ? courseNames : [noCourse], course);
   const subjectControl = main.querySelector("#subject");
@@ -430,6 +528,7 @@ function home(focus = true) {
     selected = new Set(currentBanks().map(bank => bank.id));
     options.topics = [];
     useBankDefaults();
+    renderStudyZone();
     showOptions();
     updateHome();
     saveHome();
@@ -719,16 +818,20 @@ function question(focus = true) {
     input.disabled = corrected;
     input.addEventListener("change", () => selectAnswer(original));
     const text = node("span", "", "text");
-    const optionText = node("span", item.q.options[original]);
+    const body = node("span", "", "option-body");
+    const optionText = node("span", item.q.options[original], "option-text");
     if (item.q.language) optionText.lang = item.q.language;
-    text.append(node("strong", String.fromCharCode(65 + position) + ". "), optionText);
+    const letter = node("span", String.fromCharCode(65 + position), "option-letter");
+    letter.setAttribute("aria-hidden", "true");
+    body.append(optionText);
+    text.append(letter, body);
     label.append(input, text);
     if (corrected && item.q.correct.includes(original)) {
       label.classList.add("correct");
-      text.append(node("small", "Respuesta correcta"));
+      body.append(node("small", "Respuesta correcta"));
     } else if (corrected && item.selected.has(original)) {
       label.classList.add("incorrect");
-      text.append(node("small", "Respuesta incorrecta"));
+      body.append(node("small", "Respuesta incorrecta"));
     }
     answers.append(label);
   }
@@ -1005,6 +1108,104 @@ async function getCatalog(url, refresh = false) {
   try { data = JSON.parse(text); }
   catch { throw Error("El servidor no devolvió un catálogo JSON válido."); }
   return {text, banks: await readCatalog(data)};
+}
+
+function setNav(name) {
+  for (const link of document.querySelectorAll(".top-nav a[data-screen]")) {
+    if (link.dataset.screen === name) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+function resources(tab = "guia", focus = true) {
+  show("resources", `
+    <section class="resources-hero">
+      <div>
+        <h1>Apuntes y libro</h1>
+        <p class="muted">La guía interactiva, las páginas del AIMA y el PDF completo. Todo con la misma contraseña de los bancos privados.</p>
+      </div>
+      <div class="actions">
+        <a class="primary resource-artifact" href="${artifactURL()}" target="_blank" rel="noopener noreferrer">Abrir artifact original</a>
+        <button type="button" id="download-book">Descargar AIMA (PDF)</button>
+        <button type="button" class="small-btn" id="choose-book">Elegir mi PDF</button>
+      </div>
+    </section>
+    <div class="resource-tabs" role="tablist" aria-label="Apuntes">
+      <button type="button" role="tab" data-resource-tab="guia">Guía interactiva</button>
+      <button type="button" role="tab" data-resource-tab="libro">Libro AIMA</button>
+      <button type="button" role="tab" data-resource-tab="temas">Temas</button>
+    </div>
+    <section id="resource-panel" class="resource-panel" role="tabpanel"></section>
+    <p id="resource-status" class="muted" role="status"></p>`);
+  const panel = main.querySelector("#resource-panel");
+  const status = main.querySelector("#resource-status");
+
+  function selectTab(name) {
+    for (const control of main.querySelectorAll("[data-resource-tab]")) {
+      control.setAttribute("aria-selected", String(control.dataset.resourceTab === name));
+    }
+    panel.replaceChildren();
+    if (name === "libro") renderBook(panel);
+    else if (name === "temas") renderTopics(panel);
+    else {
+      const host = node("div", "", "guide-host");
+      const guideStatus = node("p", "Abriendo la guía.", "guide-status");
+      guideStatus.setAttribute("role", "status");
+      host.append(guideStatus);
+      panel.append(host);
+      mountStudyGuide(host, "inicio", guideStatus);
+    }
+  }
+
+  for (const control of main.querySelectorAll("[data-resource-tab]")) {
+    control.addEventListener("click", () => selectTab(control.dataset.resourceTab));
+  }
+  main.querySelector("#download-book").addEventListener("click", () => downloadAimaPdf(status));
+  main.querySelector("#choose-book").addEventListener("click", async () => {
+    if (await chooseAimaPdf(status)) status.textContent = "PDF elegido en este navegador.";
+  });
+  selectTab(tab);
+  setNav("resources");
+  if (focus) focusTitle();
+}
+
+function renderBook(panel) {
+  const intro = node("div", "", "resource-intro");
+  intro.append(node("p", "Páginas citadas por las preguntas. Se descargan solo al abrirlas, así en el móvil no pesa el libro entero."));
+  const choose = button("Elegir mi PDF de AIMA", () => chooseAimaPdf(main.querySelector("#resource-status")), "small-btn");
+  intro.append(choose);
+  panel.append(intro);
+  const groups = new Map();
+  for (const entry of bookPages()) {
+    const chapter = chapterFor(entry.section);
+    if (!groups.has(chapter)) groups.set(chapter, []);
+    groups.get(chapter).push(entry);
+  }
+  for (const [chapter, pages] of groups) {
+    const section = node("section", "", "book-chapter");
+    section.append(node("h2", chapter));
+    const grid = node("div", "", "book-grid");
+    for (const entry of pages) {
+      const card = button("", () => openBookPage(entry), "book-page");
+      card.append(node("strong", "§ " + entry.section), node("span", entry.title), node("small", "página " + entry.page));
+      card.setAttribute("aria-label", "AIMA " + entry.section + ", " + entry.title + ", página " + entry.page);
+      grid.append(card);
+    }
+    section.append(grid);
+    panel.append(section);
+  }
+}
+
+function renderTopics(panel) {
+  const intro = node("p", "Cada tema abre la guía en su apartado. Después puedes seguir navegando dentro.", "muted");
+  panel.append(intro);
+  const grid = node("div", "", "topic-grid");
+  for (const item of guideTopicsList()) {
+    const card = button("", () => openStudyGuide(item.topic), "topic-card");
+    card.append(node("span", item.title), node("small", "AIMA § " + item.section));
+    grid.append(card);
+  }
+  panel.append(grid);
 }
 
 function updates(focus = true) {
@@ -1386,8 +1587,25 @@ async function initialise() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./offline.js").catch(() => {});
 }
 
+document.addEventListener("click", event => {
+  const link = event.target.closest?.("a[data-screen]");
+  if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  history.replaceState(null, "", link.href);
+  if (link.dataset.screen === "resources") {
+    const book = new URL(link.href, location.href).searchParams.has("libro");
+    resources(book ? "libro" : "guia");
+  } else {
+    home();
+  }
+});
+
 initialise().then(() => {
   const params = new URLSearchParams(location.search);
+  if (params.has("apuntes")) {
+    resources(params.has("libro") ? "libro" : "guia");
+    return;
+  }
   const section = params.get("aima");
   const topic = params.get("guia");
   if (Object.hasOwn(sections, section)) openAimaPage({section, page: sections[section]});
