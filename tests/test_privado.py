@@ -61,6 +61,36 @@ class PrivadoTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 install_private(data, "clave123", Path(tempfile.gettempdir()) / "no-se-usa")
 
+    def test_guia_y_libro_ida_y_vuelta(self):
+        import base64
+        import hashlib
+        import os
+        import struct
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from catalogo import BOOK_AAD, BOOK_MAGIC, decrypt_book, decrypt_guide, resource_url
+
+        def key(salt):
+            return hashlib.pbkdf2_hmac("sha256", b"clave123", salt, 1000, dklen=32)
+
+        salt, iv = os.urandom(16), os.urandom(12)
+        html = "<!DOCTYPE html><html><body>guia</body></html>"
+        blob = {"version": 1, "kdf": "PBKDF2-SHA256", "iterations": 1000,
+                "salt": base64.b64encode(salt).decode(), "iv": base64.b64encode(iv).decode(),
+                "data": base64.b64encode(AESGCM(key(salt)).encrypt(
+                    iv, json.dumps({"html": html}).encode(), None)).decode()}
+        self.assertEqual(decrypt_guide(blob, "clave123"), html)
+        with self.assertRaises(ValueError):
+            decrypt_guide(blob, "otra")
+        pdf = b"%PDF-1.6\n" + bytes(range(256))
+        data = BOOK_MAGIC + salt + struct.pack(">I", 1000) + iv + AESGCM(key(salt)).encrypt(iv, pdf, BOOK_AAD)
+        self.assertEqual(decrypt_book(data, "clave123"), pdf)
+        with self.assertRaises(ValueError):
+            decrypt_book(data, "otra")
+        with self.assertRaises(ValueError):
+            decrypt_book(b"no es un libro" * 5, "clave123")
+        self.assertEqual(resource_url("https://x.github.io/repo/catalogo.json?v=2", "aima.pdf.enc"),
+                         "https://x.github.io/repo/aima.pdf.enc")
+
     def test_direccion_junto_al_catalogo(self):
         self.assertEqual(private_url("https://x.github.io/repo/catalogo.json?v=2"),
                          "https://x.github.io/repo/privado.enc.json")
