@@ -1,6 +1,6 @@
 import {guideTopics, sections, studyResourcesFor} from "./siStudyResources.mjs";
 import {
-  artifactURL, chooseAimaPdf, configureStudyReader, downloadAimaPdf,
+  chooseAimaPdf, configureStudyReader, downloadAimaPdf,
   mountStudyGuide, openAimaPage, openStudyGuide, prepareStudyGuide,
 } from "./siStudyReader.mjs";
 import {convertAikenToCanonical, decodeFile, decryptPrivate, imageLine, looksLikeAiken, parseBank, readCatalog, readImages} from "./bancos.mjs";
@@ -154,9 +154,13 @@ function guideTopicsList() {
   return Object.entries(guideTopics).map(([topic, [title, section]]) => ({topic, title, section}));
 }
 
-function artifactLink(label = "Artifact original") {
-  const link = externalLink(label, artifactURL());
-  link.className = "small-btn";
+function guideTabLink(label = "Abrir en otra pestaña") {
+  const link = node("a", label, "small-btn");
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set("guia", "inicio");
+  link.href = url.href;
+  link.target = "_blank";
+  link.rel = "noopener";
   return link;
 }
 
@@ -187,7 +191,7 @@ function studyZone() {
   guideCard.append(node("p", "Agentes, búsqueda, PSR, minimax, PDDL, MDP, refuerzo y Loopover explicados paso a paso, con ejemplos que puedes tocar.", "muted"));
   const guideActions = node("div", "", "actions");
   guideActions.append(button("Abrir guía", () => openStudyGuide("inicio"), "primary"));
-  guideActions.append(artifactLink());
+  guideActions.append(guideTabLink());
   guideCard.append(guideActions);
 
   const bookCard = node("article", "", "study-card");
@@ -1125,7 +1129,7 @@ function resources(tab = "guia", focus = true) {
         <p class="muted">La guía interactiva, las páginas del AIMA y el PDF completo. Todo con la misma contraseña de los bancos privados.</p>
       </div>
       <div class="actions">
-        <a class="primary resource-artifact" href="${artifactURL()}" target="_blank" rel="noopener noreferrer">Abrir artifact original</a>
+        <button type="button" class="primary" id="open-guide">Abrir guía</button>
         <button type="button" id="download-book">Descargar AIMA (PDF)</button>
         <button type="button" class="small-btn" id="choose-book">Elegir mi PDF</button>
       </div>
@@ -1160,6 +1164,7 @@ function resources(tab = "guia", focus = true) {
   for (const control of main.querySelectorAll("[data-resource-tab]")) {
     control.addEventListener("click", () => selectTab(control.dataset.resourceTab));
   }
+  main.querySelector("#open-guide").addEventListener("click", () => selectTab("guia"));
   main.querySelector("#download-book").addEventListener("click", () => downloadAimaPdf(status));
   main.querySelector("#choose-book").addEventListener("click", async () => {
     if (await chooseAimaPdf(status)) status.textContent = "PDF elegido en este navegador.";
