@@ -194,19 +194,19 @@ def changes_text(changes):
     return text.strip()
 
 
-def read_url(url, what="catálogo"):
+def read_url(url, what="catálogo", limit=MAX_BYTES):
     if not valid_url(url):
         raise ValueError(f"Introduce una dirección HTTPS del {what}.")
     try:
         with urlopen(url, timeout=15) as response:
             if not valid_url(response.url):
                 raise ValueError(f"La dirección final del {what} no es válida.")
-            data = response.read(MAX_BYTES + 1)
+            data = response.read(limit + 1)
     except HTTPError as error:
         raise ValueError(f"El servidor del {what} respondió con código {error.code}.") from error
     except (URLError, TimeoutError) as error:
         raise ValueError(f"No se pudo conectar con el {what}. Comprueba la red o la dirección.") from error
-    if len(data) > MAX_BYTES:
+    if len(data) > limit:
         raise ValueError(f"El {what} supera el tamaño admitido.")
     return data
 
@@ -265,6 +265,70 @@ def install_private(data, password, cache):
     except (UnicodeError, ValueError) as error:
         raise ValueError("El archivo de bancos privados no es un JSON válido.") from error
     return install_catalog(decrypt_catalog(blob, password), cache)
+
+
+STUDY_GUIDE = "guia-si.enc.json"
+STUDY_BOOK = "aima.pdf.enc"
+BOOK_MAGIC = b"AIMAFILE1"
+BOOK_AAD = b"aima.pdf"
+MAX_BOOK_BYTES = 100 * 1024 * 1024
+
+
+def resource_url(catalog_url, name):
+    """Dirección de un archivo publicado junto al catalogo.json."""
+    address = urlsplit(catalog_url)
+    folder = address.path.rsplit("/", 1)[0]
+    return address._replace(path=f"{folder}/{name}", query="", fragment="").geturl()
+
+
+def decrypt_guide(blob, password):
+    """Descifra guia-si.enc.json y devuelve el HTML de la guía de estudio."""
+    html = decrypt_catalog(blob, password).get("html")
+    if not isinstance(html, str) or not html.lower().startswith("<!doctype html>"):
+        raise ValueError("El archivo de la guía no tiene el formato esperado.")
+    return html
+
+
+def decrypt_book(data, password):
+    """Descifra aima.pdf.enc (formato AIMAFILE1: sal, iteraciones, iv y AES-256-GCM)."""
+    try:
+        from cryptography.exceptions import InvalidTag
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError as error:
+        raise ValueError("Para descifrar hace falta el paquete cryptography.") from error
+    start = len(BOOK_MAGIC)
+    if len(data) < start + 32 or not data.startswith(BOOK_MAGIC):
+        raise ValueError("El archivo del libro no tiene el formato esperado.")
+    salt = data[start:start + 16]
+    iterations = int.from_bytes(data[start + 16:start + 20], "big")
+    if not 0 < iterations <= MAX_ITERATIONS:
+        raise ValueError("El archivo del libro no tiene un formato válido.")
+    iv, body = data[start + 20:start + 32], data[start + 32:]
+    try:
+        plain = AESGCM(derive_key(password, salt, iterations)).decrypt(iv, body, BOOK_AAD)
+    except (InvalidTag, ValueError) as error:
+        raise ValueError("Contraseña incorrecta.") from error
+    if not plain.startswith(b"%PDF"):
+        raise ValueError("El libro descifrado no es un PDF.")
+    return plain
+
+
+def fetch_study(catalog_url, password, kind, folder):
+    """Descarga y descifra la guía ('guia') o el libro ('libro') y devuelve la ruta del archivo."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if kind == "guia":
+        data = read_url(resource_url(catalog_url, STUDY_GUIDE), "archivo de la guía")
+        try:
+            blob = json.loads(data)
+        except (UnicodeError, ValueError) as error:
+            raise ValueError("El archivo de la guía no es un JSON válido.") from error
+        target = folder / "guia-si.html"
+        target.write_text(decrypt_guide(blob, password), encoding="utf-8")
+    else:
+        data = read_url(resource_url(catalog_url, STUDY_BOOK), "libro", limit=MAX_BOOK_BYTES)
+        target = folder / "AIMA - Artificial Intelligence a Modern Approach (4.ª ed).pdf"
+        target.write_bytes(decrypt_book(data, password))
+    return target
 
 
 def main():

@@ -32,7 +32,7 @@ from pathlib import Path
 
 from aiken import convert_aiken, looks_like_aiken
 from catalogo import (IMAGE_EXTENSIONS, PRIVATE_NAME, catalog_root, changes_text, describe_changes, download_catalog,
-                      fetch_catalog, install_catalog, install_private, private_url, read_url, safe_path)
+                      fetch_catalog, fetch_study, install_catalog, install_private, private_url, read_url, safe_path)
 
 APP_DIR = Path(__file__).resolve().parent
 USER_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share")) / "TestAutoescuela"
@@ -42,6 +42,8 @@ FAILS_DIR = DATA_DIR / "fallos"
 CATALOG_CACHE = DATA_DIR / ".catalogo"
 # Bancos privados ya descifrados con la contraseña (nunca se guarda la contraseña).
 PRIVATE_CACHE = DATA_DIR / ".privado"
+# Guía de estudio y libro AIMA descifrados (nunca se guarda la contraseña).
+STUDY_DIR = DATA_DIR / "apuntes"
 PHOTO_DIR = Path(os.environ.get("TESTAUTOESCUELA_FOTOS", USER_DIR / "fotos"))
 # Cada banco vive en preguntas/<curso>/<asignatura>/<banco>.txt y cada asignatura tiene sus
 # propios fallos en fallos/<asignatura>/. Las estructuras antiguas (preguntas/<asignatura>/
@@ -1380,6 +1382,13 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.screen = UpdateScreen(self, start)
             self.screen.pack(fill="both", expand=True)
 
+        def show_study(self):
+            self.screen.save_state()
+            start = self.screen
+            start.pack_forget()
+            self.screen = StudyScreen(self, start)
+            self.screen.pack(fill="both", expand=True)
+
         def reaction_photo(self, session, grade):
             if session.reaction_photo is None:
                 group = (1, 5) if grade >= 8 else (3,) if grade < 3 else (2, 4)
@@ -1635,6 +1644,130 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.app.settings["catalog_url"] = self.url.get().strip()
             save_settings(self.app.settings)
 
+    class StudyScreen(tk.Frame):
+        """Guía de estudio y libro AIMA: se descargan del catálogo, se descifran y se abren."""
+
+        def __init__(self, app, start):
+            P, F = app.P, app.F
+            super().__init__(app, bg=P["bg"])
+            self.app, self.start = app, start
+            self.results = queue.Queue()
+            body = tk.Frame(self, bg=P["bg"], padx=px(40), pady=px(28))
+            body.pack(fill="both", expand=True)
+            Btn(body, app, "Volver al inicio", self.close).pack(anchor="w")
+            tk.Label(body, text="Apuntes de Sistemas Inteligentes", bg=P["bg"], fg=P["text"],
+                     font=F["h1"]).pack(anchor="w", pady=px((22, 6)))
+            tk.Label(body, text="La guía interactiva y el libro AIMA, con la contraseña de los bancos privados.",
+                     bg=P["bg"], fg=P["muted"], font=F["body"]).pack(anchor="w")
+            panel = tk.Frame(body, bg=P["surface"], padx=px(22), pady=px(20))
+            panel.pack(fill="x", pady=px((23, 16)))
+            entry_style = dict(font=F["body"], bg=P["surface2"], fg=P["text"], insertbackground=P["text"],
+                               relief="flat", highlightthickness=1, highlightbackground=P["border_strong"],
+                               highlightcolor=P["accent"])
+            tk.Label(panel, text="Dirección del catálogo", bg=P["surface"], fg=P["muted"], font=F["small"]).pack(
+                anchor="w", pady=px((0, 4)))
+            self.url = tk.StringVar(value=default_catalog_url(app.settings))
+            tk.Entry(panel, textvariable=self.url, **entry_style).pack(fill="x", ipady=px(7))
+            tk.Label(panel, text="Contraseña", bg=P["surface"], fg=P["muted"], font=F["small"]).pack(
+                anchor="w", pady=px((12, 4)))
+            self.password = tk.StringVar()
+            entry = tk.Entry(panel, textvariable=self.password, show="•", **entry_style)
+            entry.pack(fill="x", ipady=px(7))
+            entry.bind("<Return>", lambda *_: (self.run("guia"), "break")[1])
+            self.status = tk.Label(panel, text=self.cache_text(), bg=P["surface"], fg=P["muted"],
+                                   font=F["body"], justify="left", wraplength=px(760))
+            self.status.pack(anchor="w", pady=px((10, 4)))
+            row = tk.Frame(panel, bg=P["surface"])
+            row.pack(anchor="w", pady=px((8, 0)))
+            self.guide = Btn(row, app, "Abrir guía", lambda: self.run("guia"), kind="primary", bg=P["surface"])
+            self.guide.pack(side="left")
+            self.book = Btn(row, app, "Abrir libro AIMA (PDF)", lambda: self.run("libro"), kind="ghost",
+                            bg=P["surface"])
+            self.book.pack(side="left", padx=px((8, 0)))
+            self.forget = Btn(row, app, "Quitar de este dispositivo", self.forget_study, kind="danger",
+                              bg=P["surface"])
+            if STUDY_DIR.is_dir():
+                self.forget.pack(side="left", padx=px((8, 0)))
+
+        @staticmethod
+        def cached(kind):
+            if kind == "guia":
+                return STUDY_DIR / "guia-si.html"
+            return next(iter(STUDY_DIR.glob("AIMA*.pdf")), None) if STUDY_DIR.is_dir() else None
+
+        def cache_text(self):
+            have = [name for name, kind in (("guía", "guia"), ("libro", "libro"))
+                    if (self.cached(kind) and self.cached(kind).is_file())]
+            if have:
+                return "Ya descifrado en este dispositivo: " + " y ".join(have) + ". Se abre sin contraseña."
+            return "La primera vez se descarga (el libro pesa unos 34 MB) y se descifra aquí."
+
+        def open_file(self, path):
+            if sys.platform == "win32":
+                os.startfile(path)
+            else:
+                import webbrowser
+                webbrowser.open(Path(path).resolve().as_uri())
+
+        def run(self, kind):
+            if not self.guide.enabled or not self.book.enabled:
+                return
+            P = self.app.P
+            ready = self.cached(kind)
+            if ready and ready.is_file():
+                self.open_file(ready)
+                return
+            password, url = self.password.get(), self.url.get().strip()
+            if not password or not url:
+                self.status.configure(text="Escribe la dirección del catálogo y la contraseña.", fg=P["ko"])
+                return
+            for button in (self.guide, self.book):
+                button.set_enabled(False)
+            self.status.configure(text="Descargando y descifrando." + (" El libro tarda un poco." if kind == "libro" else ""),
+                                  fg=P["muted"])
+
+            def worker():
+                try:
+                    self.results.put((fetch_study(url, password, kind, STUDY_DIR), None))
+                except (OSError, ValueError) as error:
+                    self.results.put((None, str(error)))
+
+            def poll():
+                try:
+                    path, error = self.results.get_nowait()
+                except queue.Empty:
+                    self.after(100, poll)
+                    return
+                for button in (self.guide, self.book):
+                    button.set_enabled(True)
+                if error is not None:
+                    self.status.configure(text="No se pudo abrir.\n" + error, fg=P["ko"])
+                    return
+                self.password.set("")
+                self.status.configure(text=self.cache_text(), fg=P["ok"])
+                if not self.forget.winfo_ismapped():
+                    self.forget.pack(side="left", padx=px((8, 0)))
+                self.open_file(path)
+
+            threading.Thread(target=worker, daemon=True).start()
+            self.after(100, poll)
+
+        def forget_study(self):
+            shutil.rmtree(STUDY_DIR, ignore_errors=True)
+            self.forget.pack_forget()
+            self.status.configure(text="Apuntes quitados de este dispositivo.", fg=self.app.P["muted"])
+
+        def close(self):
+            if not self.guide.enabled or not self.book.enabled:
+                return
+            self.destroy()
+            self.app.screen = self.start
+            self.start.pack(fill="both", expand=True)
+
+        def on_key(self, event):
+            if event.keysym == "Escape":
+                self.close()
+
     class StartScreen(tk.Frame):
         MODES = [("practica", "Práctica", "Corrige cada pregunta al momento y te enseña la explicación."),
                  ("examen", "Examen", "Con tiempo y cuadrícula de preguntas. Se corrige todo al entregar."),
@@ -1729,6 +1862,7 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             Btn(actions, app, "Recargar", self.reload, size="sm").pack(side="left", padx=px(8))
             Btn(actions, app, "Marcar todos o ninguno", self.toggle_all, kind="ghost", size="sm").pack(side="left")
             Btn(actions, app, "Actualizar preguntas", app.show_updates, kind="ghost", size="sm").pack(side="right")
+            Btn(actions, app, "Apuntes", app.show_study, kind="ghost", size="sm").pack(side="right", padx=px((0, 8)))
             self.list = Scroller(left, app, bg=P["bg"])
             self.list.pack(fill="both", expand=True)
 
