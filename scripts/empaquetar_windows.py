@@ -17,8 +17,7 @@ def build_exe(output):
         asset_root = ROOT / "web"
         data = ["--add-data", f"{bank_dir}:preguntas",
                 "--add-data", f"{asset_root / 'portada.png'}:web",
-                "--add-data", f"{asset_root / 'icono.png'}:web",
-                "--add-data", f"{asset_root / 'fotos'}:web/fotos"]
+                "--add-data", f"{asset_root / 'icono.png'}:web"]
         icon = ROOT / "web" / "icono.ico"
         config = os.environ.get("TESTAUTOESCUELA_CATALOGO", "").strip()
         if config:

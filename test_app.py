@@ -44,7 +44,6 @@ CATALOG_CACHE = DATA_DIR / ".catalogo"
 PRIVATE_CACHE = DATA_DIR / ".privado"
 # Guía de estudio y libro AIMA descifrados (nunca se guarda la contraseña).
 STUDY_DIR = DATA_DIR / "apuntes"
-PHOTO_DIR = Path(os.environ.get("TESTAUTOESCUELA_FOTOS", USER_DIR / "fotos"))
 # Cada banco vive en preguntas/<curso>/<asignatura>/<banco>.txt y cada asignatura tiene sus
 # propios fallos en fallos/<asignatura>/. Las estructuras antiguas (preguntas/<asignatura>/
 # y .txt sueltos) se siguen leyendo como «Sin curso» para no perder bancos ya descargados.
@@ -650,7 +649,6 @@ class Session:
     shuffle_options: bool = True
     started: float = field(default_factory=time.monotonic)
     finished: float | None = None
-    reaction_photo: int | None = None
 
     @property
     def is_exam(self) -> bool:
@@ -1389,17 +1387,6 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
             self.screen = StudyScreen(self, start)
             self.screen.pack(fill="both", expand=True)
 
-        def reaction_photo(self, session, grade):
-            if session.reaction_photo is None:
-                group = (1, 5) if grade >= 8 else (3,) if grade < 3 else (2, 4)
-                key = "foto_" + str(group[0])
-                index = int(self.settings.get(key, 0)) % len(group)
-                session.reaction_photo = group[index]
-                self.settings[key] = (index + 1) % len(group)
-                save_settings(self.settings)
-            own = PHOTO_DIR / f"foto-{session.reaction_photo}.png"
-            return own if own.is_file() else APP_DIR / "web" / "fotos" / own.name
-
         def _mine(self, e) -> bool:
             try:
                 return e.widget.winfo_toplevel() is self
@@ -1799,7 +1786,7 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                      fg=P["accent"]).pack(anchor="w")
             tk.Label(titles, text="Prepara tu test", font=F["h1"], bg=P["bg"], fg=P["text"]).pack(anchor="w")
             try:
-                self.cover = tk.PhotoImage(file=str(APP_DIR / "web" / "portada.png"))
+                self.cover = tk.PhotoImage(file=str(APP_DIR / "web" / "portada.png")).subsample(2)
                 tk.Label(head, image=self.cover, bg=P["bg"]).pack(side="right", padx=px((12, 0)))
             except tk.TclError:
                 pass
@@ -2829,15 +2816,6 @@ def run_gui(files: list[str], zoom: float, mainloop: bool = True):
                 size="lg").pack(side="left", padx=px((0, 8)))
             Btn(actions, app, "Volver al inicio", app.show_start, kind="ghost" if wrong else "primary",
                 size="lg").pack(side="left")
-
-            try:
-                self.reaction = tk.PhotoImage(file=str(app.reaction_photo(session, sc["grade"])))
-                size = max(self.reaction.width(), self.reaction.height())
-                if size > px(320):
-                    self.reaction = self.reaction.subsample((size + px(320) - 1) // px(320))
-                tk.Label(col, image=self.reaction, bg=P["bg"]).pack(pady=px((18, 8)))
-            except tk.TclError:
-                pass
 
             topics: dict[str, list[int]] = {}
             for it in items:

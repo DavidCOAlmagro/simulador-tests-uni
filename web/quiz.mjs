@@ -66,13 +66,6 @@ export function score(session) {
   return {...counts, penalty, grade, items};
 }
 
-export function reaction(grade, counters) {
-  const group = grade >= 8 ? [1, 5] : grade < 3 ? [3] : [2, 4];
-  const index = (counters[group[0]] || 0) % group.length;
-  counters[group[0]] = (index + 1) % group.length;
-  return group[index];
-}
-
 export function remapLetters(text, order) {
   return text.replace(/\b([a-z])\)/g, (original, letter) => {
     const next = order.indexOf(letter.charCodeAt(0) - 97);

@@ -1,10 +1,9 @@
-const cacheName = "testautoescuela-web-v12";
+const cacheName = "testautoescuela-web-v13";
 const assets = [
   "./", "./index.html", "./estilo.css", "./app.mjs", "./bancos.mjs", "./quiz.mjs",
   "./siStudyResources.mjs", "./siStudyReader.mjs",
   "./pdfjs/pdf.min.mjs", "./pdfjs/pdf.worker.min.mjs", "./pdfjs/pdf.renderer.min.mjs",
   "./portada.png", "./icono.png", "./catalogo.json",
-  "./fotos/foto-1.png", "./fotos/foto-2.png", "./fotos/foto-3.png", "./fotos/foto-4.png", "./fotos/foto-5.png",
 ];
 const urls = new Set(assets.map(path => new URL(path, self.registration.scope).href));
 
