@@ -9,7 +9,7 @@ Uso:
     python test_app.py --zoom 1.3                 letra más grande
 
 Al arrancar se cargan todos los .txt de la carpeta preguntas/<curso>/<asignatura>/ que
-hay junto a este script. El formato de los ficheros está explicado en README.md.
+hay junto a este script. El formato de los ficheros está explicado en docs/formato-preguntas.md.
 """
 from __future__ import annotations
 
