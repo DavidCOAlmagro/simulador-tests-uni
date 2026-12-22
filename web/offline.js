@@ -1,8 +1,6 @@
-const cacheName = "testautoescuela-web-v13";
+const cacheName = "testautoescuela-web-v14";
 const assets = [
   "./", "./index.html", "./estilo.css", "./app.mjs", "./bancos.mjs", "./quiz.mjs",
-  "./siStudyResources.mjs", "./siStudyReader.mjs",
-  "./pdfjs/pdf.min.mjs", "./pdfjs/pdf.worker.min.mjs", "./pdfjs/pdf.renderer.min.mjs",
   "./portada.png", "./icono.png", "./catalogo.json",
 ];
 const urls = new Set(assets.map(path => new URL(path, self.registration.scope).href));
@@ -22,7 +20,7 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET") return;
   const target = new URL(request.url);
   target.search = "";
-  if (!urls.has(target.href) && !target.href.startsWith(new URL("./pdfjs/", self.registration.scope).href)) return;
+  if (!urls.has(target.href)) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
     try {
