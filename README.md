@@ -1,17 +1,29 @@
 # Test tipo autoescuela
 
-![Vista del simulador de tests en modo práctica](docs/portada-simulador.png)
+Simulador para estudiar los exámenes tipo test de la carrera como si fueran los
+de la autoescuela. Respondes, corriges y lees por qué era esa la buena.
 
-Simulador de exámenes tipo test para estudiar las asignaturas de la carrera, al
-estilo de los test de la autoescuela: modo práctica con explicaciones, modo
-examen con tiempo y repaso de las preguntas falladas. Las preguntas se escriben
-en ficheros .txt muy sencillos, así que cualquiera puede añadir las suyas.
+**[Probarlo en el navegador](https://davidcoalmagro.github.io/simulador-tests-uni/)** · **[Descargar para Windows](https://github.com/DavidCOAlmagro/simulador-tests-uni/releases/latest/download/TestAutoescuela-Windows.zip)**
 
-## Empieza aquí
+![Pregunta corregida, con la explicación de cada opción](docs/captura-practica.png)
 
-1. **[Hacer un test](https://davidcoalmagro.github.io/simulador-tests-uni/)** — en el navegador, sin instalar nada.
-2. **[Descargar para Windows](https://github.com/DavidCOAlmagro/simulador-tests-uni/releases/latest/download/TestAutoescuela-Windows.zip)** — un zip con el programa, un `LEEME.txt` (cómo usarlo y cómo subir tests) y un test de ejemplo. Extráelo (clic derecho, «Extraer todo») y abre `TestAutoescuela.exe` con doble clic; no hay que instalar nada. La primera vez Windows puede avisar de «editor desconocido»: pulsa **Más información** y luego **Ejecutar de todos modos**. Si prefieres solo el programa, también está el [`.exe` suelto](https://github.com/DavidCOAlmagro/simulador-tests-uni/releases/latest/download/TestAutoescuela.exe). Para actualizar las preguntas, usa el botón **Actualizar preguntas** dentro de la app.
-3. **Añadir preguntas** — en la app o en la web, el botón **Añadir test** carga un `.txt` tuyo. Para aportarlo al catálogo común, abre una PR con el fichero en `preguntas/<curso>/<asignatura>/` y sigue las reglas de [catalogo-repo/AGENTS.md](catalogo-repo/AGENTS.md).
+- **Práctica**: corriges cada pregunta al momento y ves la explicación.
+- **Examen**: con tiempo límite. Se corrige todo al entregar.
+- **Repaso**: solo las preguntas que has fallado.
+
+Las preguntas son ficheros `.txt`, así que cualquiera puede añadir las suyas. La
+web y el programa de Windows usan el mismo formato y el mismo catálogo.
+
+Es un proyecto de estudiantes de la Escuela Superior de Informática (UCLM). No
+es una web oficial de la escuela.
+
+## Empezar
+
+- **En el navegador**: abre la web, elige asignatura y pulsa «Empezar la práctica». Funciona también en el móvil.
+- **En Windows**: descarga el zip, extráelo y abre `TestAutoescuela.exe`. No se instala nada. La primera vez Windows avisa de «editor desconocido»: pulsa **Más información** y **Ejecutar de todos modos**.
+- **Con tus preguntas**: el botón **Añadir test** carga un `.txt` tuyo. Para compartirlo con los demás, súbelo al [catálogo común](https://github.com/DavidCOAlmagro/simulador-tests-catalogo).
+
+## Escribir preguntas
 
 Ejemplo de un `.txt` que puedes copiar:
 
@@ -35,12 +47,7 @@ Verificación: sin revisar
 
 **Cómo escribir la explicación (`E:`)**: primero di cuál es la correcta y por qué, con palabras sencillas, como si se lo contaras a alguien que no sabe del tema. Después, una línea por cada opción mala (`a) Incorrecta. …`) explicando por qué no es la buena. Si usas un término técnico, explica qué significa. Mejor larga y clara que corta y críptica: quien falle tiene que aprender algo, no solo ver «era la b». Usa las letras tal como salen en el enunciado; la app las reajusta sola cuando baraja las opciones.
 
-Trae bancos de 3.º de Sistemas Distribuidos y Arquitectura de Computadores
-(laboratorio de OpenMP, en inglés). Los demás bancos que pongas en
-`preguntas/<curso>/<asignatura>/` se cargan solo en tu equipo: los tests de 2.º,
-por ejemplo, no se publican.
-
-![Modo práctica con una pregunta del banco de OpenMP](docs/captura-practica.png)
+## Ejecutarlo desde el código
 
 En Windows basta con tener Python 3.10 o superior de python.org y hacer doble
 clic en `lanzar.bat`. En Linux y Mac:
@@ -71,10 +78,9 @@ elige primero el curso y después la asignatura; «Nueva asignatura…» crea la
 carpeta dentro del curso actual, y «Añadir fichero…» copia el `.txt` a la
 asignatura actual para que se cargue siempre con ella.
 
-Los bancos de 2.º son preguntas de tests de la universidad y se quedan solo en
-tu ordenador: la carpeta `preguntas/2.º/` está en `.gitignore`, no entra en la
-web publicada ni en el catálogo común. En el navegador se pueden cargar con
-«Añadir test» sin publicarlas. La estructura antigua
+La carpeta `preguntas/2.º/` está en `.gitignore`: esos bancos se quedan en tu
+ordenador y no se suben con este repositorio. En el navegador se pueden cargar
+con «Añadir test». La estructura antigua
 `preguntas/<asignatura>/*.txt` se sigue leyendo como curso «Sin curso».
 
 Los fallos se guardan por asignatura en `fallos/<asignatura>/` y valen para
@@ -126,7 +132,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory "C:\Users\tu_usuario\App
 Abre [el simulador local](http://127.0.0.1:8765/). Para preparar los archivos de
 GitHub Pages solo con los bancos versionados, usa
 `npm ci --omit=optional --ignore-scripts` y luego `python scripts/preparar_web.py dist/web`. Esa compilación no incluye
-`preguntas/2.º/` ni las fotos locales. La web estática guarda sus propios fallos
+`preguntas/2.º/`. La web estática guarda sus propios fallos
 y ajustes en el navegador. Después de la primera carga, se puede abrir sin
 conexión desde el mismo navegador. Una vez publicada, **Compartir app** envía o
 copia el enlace. El catálogo común se puede actualizar desde el mismo sitio.
@@ -144,11 +150,6 @@ copia el enlace. El catálogo común se puede actualizar desde el mismo sitio.
 - La variable de repositorio CATALOGO_URL sirve para dejar preconfigurada la
   dirección en ambos artefactos. Los flujos de GitHub Actions preparan la
   web en GitHub Pages y el ejecutable para Releases.
-
-Las fotos de resultados son opcionales y se guardan en cada dispositivo. En el
-escritorio se leen desde %LOCALAPPDATA%/TestAutoescuela/fotos como foto-1.png a
-foto-5.png. En la web se importan en **Actualizar preguntas → Fotos del grupo**.
-Se elige una foto según la nota al terminar el test.
 
 ## Formato de los .txt
 

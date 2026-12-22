@@ -4,7 +4,7 @@ import {
   mountStudyGuide, openAimaPage, openStudyGuide, prepareStudyGuide,
 } from "./siStudyReader.mjs";
 import {convertAikenToCanonical, decodeFile, decryptPrivate, imageLine, looksLikeAiken, parseBank, readCatalog, readImages} from "./bancos.mjs";
-import {newSession, reaction, remapLetters, sampleByTopic, score, shuffle, status} from "./quiz.mjs";
+import {newSession, remapLetters, sampleByTopic, score, shuffle, status} from "./quiz.mjs";
 
 const main = document.querySelector("main");
 const themeButton = document.querySelector("#theme");
@@ -23,7 +23,6 @@ let preferences = readLocal("ajustes", {});
 let failures = readLocal("fallos", {});
 let remote = [];
 let imported = [];
-let photoURLs = [];
 let catalogText = "";
 let homeStatus = "";
 let course = preferences.course || "";
@@ -72,11 +71,6 @@ async function saved(key, value) {
     transaction.oncomplete = () => resolve(request.result);
     transaction.onerror = transaction.onabort = () => reject(transaction.error);
   });
-}
-
-function setPhotos(files) {
-  for (const url of photoURLs) URL.revokeObjectURL(url);
-  photoURLs = (files || []).map(file => URL.createObjectURL(file));
 }
 
 function node(tag, value = "", classes = "") {
@@ -966,9 +960,6 @@ function finish() {
   }
   const result = score(session);
   if (!result.items.length) { home(); return; }
-  preferences.photos ||= {};
-  session.photo = reaction(result.grade, preferences.photos);
-  saveLocal("ajustes", preferences);
   results();
 }
 
@@ -999,21 +990,12 @@ function results() {
           <p class="muted" id="total"></p>
           <div class="stat-visual" aria-hidden="true"><span></span><span></span></div>
           <div class="stats" id="stats"></div><small id="penalty-label"></small>
-        </div><div class="stack" id="result-actions"></div><div id="photo" hidden></div>
+        </div><div class="stack" id="result-actions"></div>
       </section>
       <div class="stack" id="detail"></div>
     </div>`);
   main.querySelector("#result-subtitle").textContent = modeNames[session.mode] + " · " +
     [session.course, session.subject].filter(Boolean).join(" · ");
-  if (photoURLs[session.photo - 1]) {
-    const image = node("img", "", "reaction");
-    image.src = photoURLs[session.photo - 1];
-    image.alt = "";
-    image.style.objectPosition = "50% " + [50, 18, 39, 57, 50][session.photo - 1] + "%";
-    const photo = main.querySelector("#photo");
-    photo.hidden = false;
-    photo.append(image);
-  }
   main.querySelector(".grade").textContent = gradeFormat.format(summary.grade);
   const badge = main.querySelector(".badge");
   badge.textContent = summary.grade >= 5 ? "Aprobado" : "Suspenso";
@@ -1034,13 +1016,13 @@ function results() {
   if (wrong.length) {
     const label = summary.ko && summary.blank ? "Practicar fallos y en blanco" : summary.ko ? "Practicar los fallos" : "Practicar en blanco";
     actions.append(button(label + " (" + wrong.length + ")", () =>
-      begin(wrong.map(item => item.q), {...session, mode: "practica", time: 0, finished: undefined, photo: undefined}), "primary"));
+      begin(wrong.map(item => item.q), {...session, mode: "practica", time: 0, finished: undefined}), "primary"));
   }
   actions.append(button("Revisar todas", () => openReview(summary.items, 0)));
   actions.append(button("Repetir test", () => {
     let list = session.items.map(item => item.q);
     if (session.shuffleQuestions) list = shuffle(list);
-    begin(list, {...session, finished: undefined, photo: undefined});
+    begin(list, {...session, finished: undefined});
   }));
   actions.append(button("Volver al inicio", () => home(), wrong.length ? "" : "primary"));
   const detail = main.querySelector("#detail");
@@ -1532,31 +1514,8 @@ configureStudyReader(saved, () =>
 
 async function initialise() {
   try {
-    const [cached, own, photos] = await Promise.all([saved("catalogo"), saved("importados"), saved("fotos")]);
+    const [cached, own] = await Promise.all([saved("catalogo"), saved("importados")]);
     imported = (own || []).map(bank => ({...bank, course: bank.course || noCourse}));
-    setPhotos(photos);
-    if (!photos?.length) {
-      try {
-        const group = await Promise.all([1, 2, 3, 4, 5].map(async number => {
-          const response = await fetch("fotos/foto-" + number + ".png");
-          if (!response.ok) throw Error();
-          return response.blob();
-        }));
-        setPhotos(group);
-      } catch { /* Sin fotos del grupo, los resultados salen sin foto. */ }
-    }
-    if (!photos?.length && document.querySelector('meta[name="fotos-locales"]') &&
-        ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
-      try {
-        const loaded = await Promise.all([1, 2, 3, 4, 5].map(async number => {
-          const response = await fetch("fotos-locales/foto-" + number + ".jpg");
-          if (!response.ok) throw Error();
-          return response.blob();
-        }));
-        setPhotos(loaded);
-        await saved("fotos", loaded);
-      } catch { /* La vista funciona sin estas fotos. */ }
-    }
     if (cached) {
       remote = await readCatalog(JSON.parse(cached));
       catalogText = cached;
